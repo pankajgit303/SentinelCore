@@ -1,0 +1,6 @@
+{
+  "name": "SentinelCore 3D — AI SOC Command Center",
+  "description": "Production-grade animated 3D cybersecurity command center, real-time network topology visualizer, attack simulator, and AI SOC Copilot.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
