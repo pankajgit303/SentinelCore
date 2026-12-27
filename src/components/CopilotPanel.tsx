@@ -2,14 +2,17 @@ import { useState, type FormEvent } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   CheckCircle2,
+  ChevronLeft,
   Download,
   FileJson,
+  MapPin,
   Send,
   Shield,
   ShieldAlert,
   Sparkles,
   X,
 } from 'lucide-react';
+import { GEO_HUB_MAP } from '../data/geoData';
 import { ATTACK_SCENARIOS, PLAYBOOK_ACTIONS } from '../data/topology';
 import type {
   CopilotAnalysis,
@@ -21,6 +24,8 @@ import type {
 
 interface CopilotPanelProps {
   open: boolean;
+  cinematicMode: boolean;
+  onOpen: () => void;
   onClose: () => void;
   activeScenarioId: ScenarioId | null;
   analysis: CopilotAnalysis | null;
@@ -33,8 +38,12 @@ interface CopilotPanelProps {
   onExportReport: (format: 'md' | 'json') => void;
 }
 
+const SPRING_PANEL = { type: 'spring' as const, stiffness: 320, damping: 30 };
+
 export function CopilotPanel({
   open,
+  cinematicMode,
+  onOpen,
   onClose,
   activeScenarioId,
   analysis,
@@ -49,6 +58,7 @@ export function CopilotPanel({
   const [inputValue, setInputValue] = useState('');
 
   const activeScenario = activeScenarioId ? ATTACK_SCENARIOS[activeScenarioId] : null;
+  const targetHub = activeScenario ? GEO_HUB_MAP[activeScenario.targetHubId] : null;
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -59,278 +69,317 @@ export function CopilotPanel({
   };
 
   return (
-    <AnimatePresence>
-      {open && (
-        <motion.aside
-          key="right-panel"
-          initial={{ x: 360, opacity: 0 }}
-          animate={{ x: 0, opacity: 1 }}
-          exit={{ x: 360, opacity: 0 }}
-          transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
-          aria-label="AI SOC Copilot"
-          className="hud-glass fixed top-[68px] bottom-[118px] right-3 z-20 flex w-[calc(100vw-24px)] max-w-[356px] flex-col rounded-xl shadow-2xl overflow-hidden"
-        >
-          {/* Header */}
-          <div className="flex items-center justify-between border-b border-white/10 px-3.5 py-2.5">
-            <div className="flex items-center gap-2 min-w-0">
-              <Sparkles className="h-4 w-4 text-[#00F0FF] shrink-0" />
-              <div className="min-w-0">
-                <h2 className="text-xs font-semibold text-slate-100 truncate">
-                  AI SOC Copilot
-                </h2>
-                <p className="font-mono text-[10px] text-slate-400 truncate">
-                  {analysis?.engine === 'gemini-2.5-flash'
-                    ? 'Gemini 2.5 Flash · Live Analysis'
-                    : 'Autonomous Neural Triage'}
-                </p>
+    <>
+      {/* Slim Edge Re-Open Tab when Collapsed on Desktop */}
+      <AnimatePresence>
+        {!open && !cinematicMode && (
+          <motion.button
+            key="right-edge-tab"
+            type="button"
+            initial={{ x: 44, opacity: 0 }}
+            animate={{ x: 0, opacity: 1 }}
+            exit={{ x: 44, opacity: 0 }}
+            whileHover={{ x: -2 }}
+            whileTap={{ scale: 0.96 }}
+            transition={SPRING_PANEL}
+            onClick={onOpen}
+            aria-label="Open AI SOC Copilot"
+            className="hud-glass fixed top-1/2 right-3 z-20 hidden lg:flex -translate-y-1/2 flex-col items-center gap-2 rounded-xl px-2 py-3 text-slate-300 hover:border-[#00F0FF]/40 hover:text-[#00F0FF] transition-colors cursor-pointer"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            <span className="font-mono text-[10px] tracking-widest [writing-mode:vertical-rl]">
+              COPILOT
+            </span>
+            <ChevronLeft className="h-3 w-3 opacity-70" />
+          </motion.button>
+        )}
+      </AnimatePresence>
+
+      {/* Mobile / Narrow Tablet Scrim when Drawer is Open */}
+      <AnimatePresence>
+        {open && !cinematicMode && (
+          <motion.div
+            key="right-mobile-scrim"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={onClose}
+            aria-hidden="true"
+            className="fixed inset-0 z-20 bg-black/50 xl:hidden"
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Collapsible Right AI SOC Copilot Sidebar */}
+      <AnimatePresence>
+        {open && !cinematicMode && (
+          <motion.aside
+            key="right-panel"
+            initial={{ x: 340, opacity: 0 }}
+            animate={{ x: 0, opacity: 1 }}
+            exit={{ x: 340, opacity: 0 }}
+            transition={SPRING_PANEL}
+            aria-label="AI SOC Copilot"
+            className="hud-glass fixed top-[58px] bottom-[118px] right-3 z-30 xl:z-20 flex w-[calc(100vw-24px)] max-w-[316px] lg:max-w-[270px] xl:max-w-[286px] 2xl:max-w-[304px] flex-col rounded-xl overflow-hidden"
+          >
+            {/* Header */}
+            <div className="flex items-center justify-between border-b border-white/[0.08] px-3 py-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Sparkles className="h-3.5 w-3.5 text-[#00F0FF] shrink-0" />
+                <div className="min-w-0">
+                  <h2 className="text-xs font-semibold text-slate-100 truncate">AI SOC Copilot</h2>
+                  <p className="font-mono text-[9.5px] text-slate-400 truncate">
+                    {analysis?.engine === 'gemini-2.5-flash'
+                      ? 'Gemini 2.5 Flash · Live'
+                      : 'Autonomous Neural Triage'}
+                  </p>
+                </div>
               </div>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Hide AI Copilot panel"
+                className="flex h-6.5 w-6.5 shrink-0 items-center justify-center rounded-md text-slate-400 hover:bg-white/10 hover:text-slate-200 transition-colors cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close AI Copilot panel"
-              className="flex h-7 w-7 items-center justify-center rounded-md text-slate-400 hover:bg-white/10 hover:text-slate-100 transition-colors cursor-pointer"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          </div>
 
-          {/* Scrollable Analysis + Playbooks + Chat */}
-          <div className="soc-scroll flex-1 overflow-y-auto p-3.5 space-y-4">
-            {/* Active Threat Analysis Section */}
-            {activeScenario ? (
-              <div className="space-y-3.5">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-start gap-2 min-w-0">
-                    <ShieldAlert
-                      className={`h-4 w-4 mt-0.5 shrink-0 ${
-                        activeScenario.isFalsePositive ? 'text-[#F59E0B]' : 'text-[#FF2A55]'
-                      }`}
-                    />
-                    <div className="min-w-0">
-                      <h3 className="text-xs font-semibold text-slate-100 leading-snug">
-                        {analysis?.headline ?? activeScenario.name}
-                      </h3>
-                      <div className="mt-0.5 font-mono text-[10px] text-slate-400">
-                        {activeScenario.mitreId} · CVSS {activeScenario.cvss.toFixed(1)}
-                        {analysis ? ` · ${analysis.confidence}% confidence` : ''}
+            {/* Scrollable Analysis + Playbooks + Incident Export + Chat */}
+            <div className="soc-scroll flex-1 overflow-y-auto px-3 py-2.5 space-y-3">
+              {activeScenario && analysis ? (
+                <div className="space-y-2.5">
+                  <div
+                    className={`rounded-lg border p-2.5 ${
+                      activeScenario.isFalsePositive
+                        ? 'border-[#F59E0B]/40 bg-[#F59E0B]/10'
+                        : 'border-[#FF2A55]/45 bg-[#FF2A55]/10'
+                    }`}
+                  >
+                    <div className="flex items-start gap-2">
+                      <ShieldAlert
+                        className={`h-4 w-4 shrink-0 mt-0.5 ${
+                          activeScenario.isFalsePositive ? 'text-[#FBBF24]' : 'text-[#FF4D72]'
+                        }`}
+                      />
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-slate-100 leading-snug">
+                          {analysis.headline}
+                        </div>
+                        <div className="mt-1 font-mono text-[9.5px] text-slate-300">
+                          {activeScenario.mitreId} · CVSS {activeScenario.cvss.toFixed(1)} ·{' '}
+                          {analysis.confidence}%
+                        </div>
                       </div>
                     </div>
-                  </div>
-                </div>
 
-                {/* Executive Analysis */}
-                <div className="space-y-1.5 border-t border-white/10 pt-2.5">
-                  <div className="text-[11px] font-medium text-slate-400">
-                    Executive Threat Analysis
-                  </div>
-                  {analyzing ? (
-                    <div className="space-y-1.5 py-1">
-                      <div className="h-2.5 w-11/12 rounded bg-white/10" />
-                      <div className="h-2.5 w-9/12 rounded bg-white/10" />
-                      <div className="h-2.5 w-10/12 rounded bg-white/10" />
+                    {/* Geo-Origin & Target Data Center Callout */}
+                    <div className="mt-2 flex items-center gap-1.5 rounded-md bg-black/30 px-2 py-1 font-mono text-[9.5px] text-slate-200">
+                      <MapPin className="h-3 w-3 shrink-0 text-[#00F0FF]" />
+                      <span className="truncate">
+                        {activeScenario.sourceCountryCode} · {activeScenario.sourceCity} (
+                        {activeScenario.sourceAsn}) → {targetHub?.shortName ?? activeScenario.targetHubId}
+                      </span>
                     </div>
-                  ) : (
-                    <p
-                      data-testid="copilot-analysis-text"
-                      className="text-xs leading-relaxed text-slate-200"
-                    >
-                      {analysis?.executiveSummary ?? activeScenario.executiveAnalysis}
-                    </p>
-                  )}
-                </div>
-
-                {/* Extracted IOCs */}
-                <div className="space-y-1.5 border-t border-white/10 pt-2.5">
-                  <div className="text-[11px] font-medium text-slate-400">
-                    Indicators of Compromise (IOCs)
                   </div>
-                  <div className="divide-y divide-white/[0.06] rounded-lg border border-white/10 bg-[#05070E]/55">
-                    {(analysis?.iocs ?? activeScenario.iocs).map((ioc) => (
-                      <div
-                        key={ioc.label}
-                        className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-[11px]"
-                      >
-                        <span className="text-slate-400 shrink-0">{ioc.label}</span>
-                        <span className="font-mono text-[10.5px] text-slate-100 truncate">
-                          {ioc.value}
+
+                  {/* Executive Threat Analysis */}
+                  <div>
+                    <div className="flex items-center justify-between text-[10.5px] font-medium text-slate-400">
+                      <span>Executive Threat Analysis</span>
+                      {analyzing && (
+                        <span className="font-mono text-[9.5px] text-[#00F0FF]">
+                          Correlating...
                         </span>
-                      </div>
-                    ))}
+                      )}
+                    </div>
+                    <p className="mt-1 text-[11px] leading-relaxed text-slate-200">
+                      {analysis.executiveSummary}
+                    </p>
                   </div>
-                </div>
 
-                {/* 1-Click Automated Response Playbooks */}
-                <div className="space-y-2 border-t border-white/10 pt-2.5">
-                  <div className="text-[11px] font-medium text-slate-400">
-                    Automated Response Playbooks
+                  {/* Extracted IOCs */}
+                  <div>
+                    <div className="mb-1.5 text-[10.5px] font-medium text-slate-400">
+                      Indicators of Compromise (IOCs)
+                    </div>
+                    <div className="space-y-1">
+                      {analysis.iocs.map((ioc) => (
+                        <div
+                          key={`${ioc.label}-${ioc.value}`}
+                          className="flex items-center justify-between gap-2 rounded-md border border-white/[0.06] bg-white/[0.025] px-2 py-1 font-mono text-[9.5px]"
+                        >
+                          <span className="text-slate-400 shrink-0">{ioc.label}</span>
+                          <span className="text-slate-100 truncate" title={ioc.value}>
+                            {ioc.value}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                  <div className="grid grid-cols-1 gap-1.5">
-                    {[...PLAYBOOK_ACTIONS]
-                      .sort((a, b) => {
-                        const rec = analysis?.recommendedPlaybook ?? activeScenario.recommendedPlaybook;
-                        return a.id === rec ? -1 : b.id === rec ? 1 : 0;
-                      })
-                      .map((pb) => {
-                        const isRecommended =
-                          (analysis?.recommendedPlaybook ?? activeScenario.recommendedPlaybook) ===
-                          pb.id;
+
+                  {/* 1-Click Automated Response Playbooks */}
+                  <div>
+                    <div className="mb-1.5 text-[10.5px] font-medium text-slate-400">
+                      1-Click Automated Response Playbooks
+                    </div>
+                    <div className="space-y-1.5">
+                      {PLAYBOOK_ACTIONS.map((pb) => {
+                        const isRecommended = pb.id === analysis.recommendedPlaybook;
                         return (
-                          <button
+                          <motion.button
                             key={pb.id}
                             type="button"
+                            whileHover={{ y: -1 }}
+                            whileTap={{ scale: 0.98 }}
                             onClick={() => onExecutePlaybook(pb.id)}
-                            className={`group flex flex-col items-start rounded-lg border px-3 py-2 text-left transition-colors cursor-pointer ${
+                            className={`w-full rounded-lg border px-2.5 py-2 text-left transition-colors cursor-pointer ${
                               isRecommended
-                                ? 'border-[#10B981]/50 bg-[#10B981]/14 hover:bg-[#10B981]/22'
-                                : 'border-white/10 bg-white/[0.03] hover:bg-white/[0.08]'
+                                ? 'border-[#10B981]/60 bg-[#10B981]/16 text-[#34D399] hover:bg-[#10B981]/24 shadow-[0_0_16px_rgba(16,185,129,0.16)]'
+                                : 'border-white/[0.08] bg-white/[0.025] text-slate-200 hover:border-white/25 hover:bg-white/[0.06]'
                             }`}
                           >
-                            <div className="flex w-full items-center justify-between gap-2">
-                              <span
-                                className={`text-xs font-medium ${
-                                  isRecommended ? 'text-[#34D399]' : 'text-slate-200'
-                                }`}
-                              >
-                                {pb.label}
-                              </span>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-semibold">{pb.label}</span>
                               {isRecommended && (
-                                <span className="font-mono text-[10px] text-[#34D399]">
+                                <span className="font-mono text-[9px] font-semibold text-[#34D399] shrink-0">
                                   Recommended
                                 </span>
                               )}
                             </div>
-                            <span className="mt-0.5 text-[11px] text-slate-400 leading-snug">
+                            <p className="mt-0.5 text-[10px] leading-snug text-slate-400">
                               {pb.description}
-                            </span>
-                          </button>
+                            </p>
+                          </motion.button>
                         );
                       })}
+                    </div>
                   </div>
                 </div>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                <div className="flex items-start gap-2.5">
-                  <Shield className="h-4 w-4 text-[#10B981] mt-0.5 shrink-0" />
-                  <div>
-                    <h3 className="text-xs font-semibold text-slate-100">
-                      Zero-Trust Mesh Nominal
-                    </h3>
-                    <p className="mt-1 text-xs leading-relaxed text-slate-300">
-                      All 9 enterprise nodes are operating within behavioral baselines. Select an
-                      attack scenario in the Threat Simulation Dock below to inspect real-time
-                      lateral telemetry and execute SOAR playbooks.
+              ) : (
+                <div className="space-y-2.5">
+                  <div className="rounded-lg border border-white/[0.08] bg-white/[0.025] p-3">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-slate-100">
+                      <Shield className="h-4 w-4 text-[#10B981]" />
+                      <span>Global Zero-Trust Mesh Nominal</span>
+                    </div>
+                    <p className="mt-1.5 text-[11px] leading-relaxed text-slate-400">
+                      All 5 protected Data Centers and 9 internal nodes are operating cleanly. Click
+                      any Data Center beacon to drill down or launch a global threat scenario below.
                     </p>
                   </div>
+
+                  {/* Exportable Executive SOC Incident Report Card */}
+                  {lastIncidentReport && (
+                    <div
+                      data-testid="incident-report-card"
+                      className="rounded-lg border border-[#10B981]/35 bg-[#10B981]/10 p-3 space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="flex items-center gap-1.5 text-xs font-semibold text-[#34D399]">
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          Incident Contained
+                        </span>
+                        <span className="font-mono text-[9.5px] text-slate-300">
+                          {lastIncidentReport.incidentId}
+                        </span>
+                      </div>
+                      <div className="font-mono text-[9.5px] text-slate-300">
+                        {lastIncidentReport.originLocation} ({lastIncidentReport.sourceAsn}) →{' '}
+                        {lastIncidentReport.targetDataCenter}
+                      </div>
+                      <p className="text-[10.5px] leading-snug text-slate-200">
+                        {lastIncidentReport.analystAssessment}
+                      </p>
+                      <div className="font-mono text-[9.5px] text-slate-400">
+                        {lastIncidentReport.mitreId} · MTTD {lastIncidentReport.mttdSeconds}s · MTTR{' '}
+                        {lastIncidentReport.mttrSeconds}s
+                      </div>
+                      <div className="flex items-center gap-1.5 pt-1">
+                        <motion.button
+                          type="button"
+                          whileHover={{ y: -1 }}
+                          whileTap={{ scale: 0.97 }}
+                          onClick={() => onExportReport('md')}
+                          className="flex flex-1 items-center justify-center gap-1.5 rounded-md border border-white/15 bg-white/[0.06] px-2 py-1.5 text-[10.5px] font-medium text-slate-100 hover:border-[#00F0FF]/50 hover:text-[#00F0FF] transition-colors cursor-pointer"
+                        >
+                          <Download className="h-3 w-3" />
+                          Export .MD
+                        </motion.button>
+                        <motion.button
+                          type="button"
+                          whileHover={{ y: -1 }}
+                          whileTap={{ scale: 0.97 }}
+                          onClick={() => onExportReport('json')}
+                          className="flex flex-1 items-center justify-center gap-1.5 rounded-md border border-white/15 bg-white/[0.06] px-2 py-1.5 text-[10.5px] font-medium text-slate-100 hover:border-[#00F0FF]/50 hover:text-[#00F0FF] transition-colors cursor-pointer"
+                        >
+                          <FileJson className="h-3 w-3" />
+                          Export .JSON
+                        </motion.button>
+                      </div>
+                    </div>
+                  )}
                 </div>
+              )}
 
-                {/* Last Mitigated Incident Report Export Card */}
-                {lastIncidentReport && (
-                  <div
-                    data-testid="incident-report-panel"
-                    className="space-y-2.5 rounded-lg border border-[#10B981]/30 bg-[#10B981]/[0.07] p-3"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="flex items-center gap-1.5 text-xs font-semibold text-[#34D399]">
-                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                        Incident Resolved
-                      </span>
-                      <span className="font-mono text-[10px] text-slate-300">
-                        {lastIncidentReport.incidentId}
-                      </span>
+              {/* Interactive Analyst Chat Thread */}
+              <div className="border-t border-white/[0.08] pt-2.5 space-y-2">
+                <div className="text-[10.5px] font-medium text-slate-400">
+                  SOC Analyst Copilot Chat
+                </div>
+                <div className="space-y-1.5" data-testid="copilot-chat-list">
+                  {chatMessages.map((msg) => (
+                    <div
+                      key={msg.id}
+                      className={`rounded-lg px-2.5 py-2 text-[11px] leading-relaxed ${
+                        msg.role === 'user'
+                          ? 'ml-4 border border-[#00F0FF]/30 bg-[#00F0FF]/10 text-slate-100'
+                          : 'border border-white/[0.07] bg-white/[0.03] text-slate-200'
+                      }`}
+                    >
+                      <div className="mb-0.5 flex items-center justify-between font-mono text-[9px] text-slate-400">
+                        <span>{msg.role === 'user' ? 'Analyst' : 'SentinelCore AI'}</span>
+                        <span>{msg.timestamp}</span>
+                      </div>
+                      <p>{msg.content}</p>
                     </div>
-                    <p className="text-[11.5px] leading-snug text-slate-200">
-                      {lastIncidentReport.analystAssessment}
-                    </p>
-                    <div className="flex items-center gap-2 font-mono text-[10px] text-slate-400">
-                      <span>{lastIncidentReport.mitreId}</span>
-                      <span>·</span>
-                      <span>MTTD {lastIncidentReport.mttdSeconds}s</span>
-                      <span>·</span>
-                      <span>MTTR {lastIncidentReport.mttrSeconds}s</span>
+                  ))}
+                  {chatLoading && (
+                    <div className="rounded-lg border border-white/[0.07] bg-white/[0.03] px-2.5 py-2 font-mono text-[10px] text-[#00F0FF]">
+                      Querying global neural telemetry...
                     </div>
-                    <div className="flex items-center gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => onExportReport('md')}
-                        className="flex flex-1 items-center justify-center gap-1.5 rounded-md border border-white/15 bg-[#05070E]/70 px-2.5 py-1.5 text-[11px] font-medium text-slate-100 hover:border-[#00F0FF]/50 hover:text-[#00F0FF] transition-colors whitespace-nowrap cursor-pointer"
-                      >
-                        <Download className="h-3.5 w-3.5" />
-                        <span>Export .MD</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onExportReport('json')}
-                        className="flex flex-1 items-center justify-center gap-1.5 rounded-md border border-white/15 bg-[#05070E]/70 px-2.5 py-1.5 text-[11px] font-medium text-slate-100 hover:border-[#00F0FF]/50 hover:text-[#00F0FF] transition-colors whitespace-nowrap cursor-pointer"
-                      >
-                        <FileJson className="h-3.5 w-3.5" />
-                        <span>Export .JSON</span>
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Copilot Conversation Thread */}
-            <div className="space-y-2.5 border-t border-white/10 pt-3">
-              <div className="text-[11px] font-medium text-slate-400">
-                SOC Analyst Copilot Chat
-              </div>
-              <div data-testid="copilot-chat-thread" className="space-y-2.5">
-                {chatMessages.map((msg) => (
-                  <div
-                    key={msg.id}
-                    className={`rounded-lg px-3 py-2 text-xs leading-relaxed ${
-                      msg.role === 'user'
-                        ? 'ml-5 border border-[#00F0FF]/25 bg-[#00F0FF]/10 text-slate-100'
-                        : 'mr-2 border border-white/10 bg-[#05070E]/65 text-slate-200'
-                    }`}
-                  >
-                    <div className="mb-1 flex items-center justify-between font-mono text-[10px] text-slate-400">
-                      <span>{msg.role === 'user' ? 'Analyst' : 'SentinelCore AI'}</span>
-                      <span className="tabular-nums">{msg.timestamp}</span>
-                    </div>
-                    <p className="whitespace-pre-wrap">{msg.content}</p>
-                  </div>
-                ))}
-                {chatLoading && (
-                  <div className="mr-2 rounded-lg border border-white/10 bg-[#05070E]/65 px-3 py-2 font-mono text-[11px] text-[#00F0FF]">
-                    Analyzing live topology context...
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
             </div>
-          </div>
 
-          {/* Chat Input Form */}
-          <form
-            onSubmit={handleSubmit}
-            className="flex items-center gap-2 border-t border-white/10 bg-[#05070E]/55 px-3 py-2.5"
-          >
-            <label htmlFor="copilot-chat-input" className="sr-only">
-              Ask AI SOC Copilot
-            </label>
-            <input
-              id="copilot-chat-input"
-              type="text"
-              value={inputValue}
-              onChange={(e) => setInputValue(e.target.value)}
-              placeholder="Ask about attack path, IOCs, or remediation..."
-              className="flex-1 min-w-0 rounded-lg border border-white/10 bg-[#0B1020]/90 px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-[#00F0FF]/60 focus:outline-none"
-            />
-            <button
-              type="submit"
-              disabled={!inputValue.trim() || chatLoading}
-              aria-label="Send message to AI Copilot"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#00F0FF] text-[#05070E] hover:bg-[#38F5FF] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+            {/* Chat Input Form */}
+            <form
+              onSubmit={handleSubmit}
+              className="border-t border-white/[0.08] bg-[#04070F]/55 p-2 flex items-center gap-1.5"
             >
-              <Send className="h-3.5 w-3.5" />
-            </button>
-          </form>
-        </motion.aside>
-      )}
-    </AnimatePresence>
+              <input
+                type="text"
+                value={inputValue}
+                onChange={(e) => setInputValue(e.target.value)}
+                placeholder="Ask about geo-origin, ASN, IOCs..."
+                aria-label="Ask AI SOC Copilot"
+                className="flex-1 min-w-0 rounded-lg border border-white/10 bg-[#04070F]/85 px-2.5 py-1.5 text-[11px] text-slate-100 placeholder:text-slate-500 focus:border-[#00F0FF]/55 focus:outline-none"
+              />
+              <motion.button
+                type="submit"
+                whileHover={{ scale: 1.04 }}
+                whileTap={{ scale: 0.94 }}
+                disabled={chatLoading || !inputValue.trim()}
+                aria-label="Send message to AI SOC Copilot"
+                className="flex h-7.5 w-7.5 shrink-0 items-center justify-center rounded-lg bg-[#00F0FF] text-[#04070F] hover:bg-[#38F5FF] disabled:opacity-40 transition-colors cursor-pointer"
+              >
+                <Send className="h-3.5 w-3.5" />
+              </motion.button>
+            </form>
+          </motion.aside>
+        )}
+      </AnimatePresence>
+    </>
   );
 }

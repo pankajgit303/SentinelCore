@@ -1,65 +1,73 @@
 @import "tailwindcss";
 
-@theme {
-  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: #04070f;
+    color: #e2e8f0;
+    font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  .font-mono {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
 }
 
-:root {
-  color-scheme: dark;
-}
-
-html,
-body,
-#root {
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  padding: 0;
-  background-color: #05070e;
-  font-family: var(--font-sans);
-  overflow: hidden;
-}
-
-/* Glassmorphic HUD surface: crisp backdrop blur on GPU, solid translucent obsidian on software WebGL to prevent compositor stalls */
+/* Enterprise glassmorphic HUD surface with specular top highlight */
 .hud-glass {
-  background-color: rgba(11, 16, 32, 0.72);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(7, 11, 22, 0.75);
+  backdrop-filter: blur(24px) saturate(1.25);
+  -webkit-backdrop-filter: blur(24px) saturate(1.25);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow:
+    0 8px 32px rgba(0, 0, 0, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
+/* On software-WebGL paths disable backdrop-filter to prevent compositor stalls */
 html[data-webgl="software"] .hud-glass {
-  background-color: rgba(11, 16, 32, 0.9);
+  background: rgba(7, 11, 22, 0.92);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
 
-/* Subtle radial vignette over the 3D scene */
+/* Subtle radial dark vignette framing the 3D command canvas */
 .viewport-vignette {
   background: radial-gradient(
-    ellipse at 50% 48%,
-    rgba(5, 7, 14, 0) 42%,
-    rgba(5, 7, 14, 0.48) 78%,
-    rgba(5, 7, 14, 0.84) 100%
+    circle at 50% 50%,
+    rgba(4, 7, 15, 0) 46%,
+    rgba(3, 6, 14, 0.56) 100%
   );
 }
 
-/* Custom slim dark scrollbars for SIEM and Copilot feeds */
+/* Ultra-thin custom dark scrollbars for enterprise HUD lists */
+.soc-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.22) transparent;
+}
+
 .soc-scroll::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
+  width: 4px;
+  height: 4px;
 }
 
 .soc-scroll::-webkit-scrollbar-track {
-  background: rgba(5, 7, 14, 0.35);
+  background: transparent;
 }
 
 .soc-scroll::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.22);
-  border-radius: 3px;
+  background-color: rgba(148, 163, 184, 0.22);
+  border-radius: 9999px;
 }
 
 .soc-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(0, 240, 255, 0.45);
+  background-color: rgba(0, 240, 255, 0.42);
 }

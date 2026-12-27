@@ -5,17 +5,43 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import {
+  GEO_HUB_MAP,
+  GLOBE_CAMERA_PRESETS,
+  latLonToVector3,
+} from '../data/geoData';
 import { ATTACK_SCENARIOS, CAMERA_PRESETS, TOPOLOGY_LINKS } from '../data/topology';
+import {
+  buildGeoArcCurve,
+  buildGlobeWorld,
+  computeGlobeFocusPosition,
+  type DynamicAttackArcVisual,
+} from '../scene/globeBuilder';
 import { buildProceduralNodeRig, STATUS_COLORS, type NodeRig } from '../scene/nodeBuilders';
 import { createHoloFloorMaterial } from '../scene/shaders';
-import type { CameraPresetId, HoverNodeInfo, SocState } from '../types/soc';
+import type {
+  AdminPolicySettings,
+  CameraPresetId,
+  GlobeCameraPresetId,
+  HoverNodeInfo,
+  SocState,
+  SpatialViewMode,
+} from '../types/soc';
 
 interface TopologyCanvasProps {
+  viewMode: SpatialViewMode;
   socState: SocState;
+  adminPolicy: AdminPolicySettings;
   selectedNodeId: string | null;
+  selectedGeoHubId: string | null;
+  focusGeoHubId: string | null;
+  focusGeoNonce: number;
   cameraPreset: CameraPresetId;
   cameraPresetNonce: number;
+  globeCameraPreset: GlobeCameraPresetId;
+  globeCameraNonce: number;
   onSelectNode: (nodeId: string) => void;
+  onSelectGeoHub: (hubId: string, drillDown: boolean) => void;
   onHoverNode: (info: HoverNodeInfo | null) => void;
 }
 
@@ -71,36 +97,162 @@ function detectSoftwareWebGL(): boolean {
   }
 }
 
+function getGlobeResponsiveDistance(baseDist: number, width: number, height: number): number {
+  const aspect = width / Math.max(height, 1);
+  if (aspect < 0.95) {
+    const minForWidth = 26.2 / (2 * Math.tan((45 * Math.PI) / 360) * Math.max(aspect, 0.38));
+    return Math.max(baseDist, Math.min(78, minForWidth));
+  }
+  return baseDist;
+}
+
 export function TopologyCanvas({
+  viewMode,
   socState,
+  adminPolicy,
   selectedNodeId,
+  selectedGeoHubId,
+  focusGeoHubId,
+  focusGeoNonce,
   cameraPreset,
   cameraPresetNonce,
+  globeCameraPreset,
+  globeCameraNonce,
   onSelectNode,
+  onSelectGeoHub,
   onHoverNode,
 }: TopologyCanvasProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const viewModeRef = useRef(viewMode);
   const socStateRef = useRef(socState);
+  const adminPolicyRef = useRef(adminPolicy);
   const selectedNodeIdRef = useRef(selectedNodeId);
+  const selectedGeoHubIdRef = useRef(selectedGeoHubId);
   const onSelectNodeRef = useRef(onSelectNode);
+  const onSelectGeoHubRef = useRef(onSelectGeoHub);
   const onHoverNodeRef = useRef(onHoverNode);
+  const globeSpinYRef = useRef(0);
+
   const cameraRequestRef = useRef<{
     active: boolean;
     position: [number, number, number];
     target: [number, number, number];
   }>({
     active: false,
-    position: CAMERA_PRESETS.overview.position,
-    target: CAMERA_PRESETS.overview.target,
+    position: latLonToVector3(
+      GLOBE_CAMERA_PRESETS['global-orbit'].lat,
+      GLOBE_CAMERA_PRESETS['global-orbit'].lon,
+      GLOBE_CAMERA_PRESETS['global-orbit'].distance,
+    ),
+    target: [0, 0, 0],
   });
 
+  viewModeRef.current = viewMode;
   socStateRef.current = socState;
+  adminPolicyRef.current = adminPolicy;
   selectedNodeIdRef.current = selectedNodeId;
+  selectedGeoHubIdRef.current = selectedGeoHubId;
   onSelectNodeRef.current = onSelectNode;
+  onSelectGeoHubRef.current = onSelectGeoHub;
   onHoverNodeRef.current = onHoverNode;
 
-  // Trigger smooth damped camera transition whenever camera preset changes
+  // Smoothly reposition camera whenever switching between Global Map and Internal Topology
   useEffect(() => {
+    const w = mountRef.current?.clientWidth || window.innerWidth;
+    const h = mountRef.current?.clientHeight || window.innerHeight;
+    if (viewMode === 'global') {
+      const activeId = socStateRef.current.activeScenarioId;
+      if (activeId) {
+        const sc = ATTACK_SCENARIOS[activeId];
+        cameraRequestRef.current = {
+          active: true,
+          position: computeGlobeFocusPosition(
+            sc.targetHubId,
+            globeSpinYRef.current,
+            getGlobeResponsiveDistance(29.5, w, h),
+          ),
+          target: [0, 0, 0],
+        };
+      } else {
+        const preset = GLOBE_CAMERA_PRESETS['global-orbit'];
+        const [x, y, z] = latLonToVector3(
+          preset.lat,
+          preset.lon,
+          getGlobeResponsiveDistance(preset.distance, w, h),
+        );
+        const cosY = Math.cos(globeSpinYRef.current);
+        const sinY = Math.sin(globeSpinYRef.current);
+        cameraRequestRef.current = {
+          active: true,
+          position: [x * cosY + z * sinY, y, -x * sinY + z * cosY],
+          target: [0, 0, 0],
+        };
+      }
+    } else {
+      const preset = CAMERA_PRESETS.overview;
+      cameraRequestRef.current = {
+        active: true,
+        position: preset.position,
+        target: preset.target,
+      };
+    }
+  }, [viewMode]);
+
+  // Global Map camera presets
+  useEffect(() => {
+    if (viewModeRef.current !== 'global' || globeCameraNonce === 0) return;
+    const w = mountRef.current?.clientWidth || window.innerWidth;
+    const h = mountRef.current?.clientHeight || window.innerHeight;
+    if (globeCameraPreset === 'focus-threat') {
+      const scenarioId = socStateRef.current.activeScenarioId;
+      if (scenarioId) {
+        const sc = ATTACK_SCENARIOS[scenarioId];
+        cameraRequestRef.current = {
+          active: true,
+          position: computeGlobeFocusPosition(
+            sc.targetHubId,
+            globeSpinYRef.current,
+            getGlobeResponsiveDistance(29.5, w, h),
+          ),
+          target: [0, 0, 0],
+        };
+        return;
+      }
+    }
+    const preset = GLOBE_CAMERA_PRESETS[globeCameraPreset];
+    const [x, y, z] = latLonToVector3(
+      preset.lat,
+      preset.lon,
+      getGlobeResponsiveDistance(preset.distance, w, h),
+    );
+    const cosY = Math.cos(globeSpinYRef.current);
+    const sinY = Math.sin(globeSpinYRef.current);
+    cameraRequestRef.current = {
+      active: true,
+      position: [x * cosY + z * sinY, y, -x * sinY + z * cosY],
+      target: [0, 0, 0],
+    };
+  }, [globeCameraPreset, globeCameraNonce]);
+
+  // Focus specific Geo Hub when user clicks a log entry or hub in Live Threat Intel
+  useEffect(() => {
+    if (!focusGeoHubId || focusGeoNonce === 0 || viewModeRef.current !== 'global') return;
+    const w = mountRef.current?.clientWidth || window.innerWidth;
+    const h = mountRef.current?.clientHeight || window.innerHeight;
+    cameraRequestRef.current = {
+      active: true,
+      position: computeGlobeFocusPosition(
+        focusGeoHubId,
+        globeSpinYRef.current,
+        getGlobeResponsiveDistance(28.8, w, h),
+      ),
+      target: [0, 0, 0],
+    };
+  }, [focusGeoHubId, focusGeoNonce]);
+
+  // Internal Topology camera presets
+  useEffect(() => {
+    if (viewModeRef.current !== 'topology' || cameraPresetNonce === 0) return;
     if (cameraPreset === 'focus-threat') {
       const scenarioId = socStateRef.current.activeScenarioId;
       if (scenarioId) {
@@ -108,11 +260,22 @@ export function TopologyCanvas({
         const targetNode = socStateRef.current.nodes.find((n) => n.id === entryId);
         if (targetNode) {
           const [x, y, z] = targetNode.position;
-          cameraRequestRef.current = {
-            active: true,
-            position: [x * 1.25 + 6.5, y + 6.4, z + (z >= 0 ? 8.2 : -8.2)],
-            target: [x, y, z],
-          };
+          const radialLen = Math.hypot(x, z);
+          if (radialLen < 0.5) {
+            cameraRequestRef.current = {
+              active: true,
+              position: [0, 8.8, 14.5],
+              target: [x, y, z],
+            };
+          } else {
+            const ux = x / radialLen;
+            const uz = z / radialLen;
+            cameraRequestRef.current = {
+              active: true,
+              position: [x + ux * 8.6 - uz * 3.4, y + 6.6, z + uz * 8.6 + ux * 3.4],
+              target: [x, y, z],
+            };
+          }
           return;
         }
       }
@@ -132,17 +295,26 @@ export function TopologyCanvas({
     };
   }, [cameraPreset, cameraPresetNonce]);
 
-  // Focus camera gently when a specific node is selected
+  // Focus internal node when selected in Topology view
   useEffect(() => {
-    if (!selectedNodeId) return;
+    if (!selectedNodeId || viewModeRef.current !== 'topology') return;
     const node = socStateRef.current.nodes.find((n) => n.id === selectedNodeId);
     if (!node) return;
     const [x, y, z] = node.position;
-    const distZ = z >= 0 ? 7.8 : -7.8;
-    const distX = x >= 0 ? 5.6 : -5.6;
+    const radialLen = Math.hypot(x, z);
+    if (radialLen < 0.5) {
+      cameraRequestRef.current = {
+        active: true,
+        position: [0, 8.2, 13.5],
+        target: [x, y, z],
+      };
+      return;
+    }
+    const ux = x / radialLen;
+    const uz = z / radialLen;
     cameraRequestRef.current = {
       active: true,
-      position: [x + distX, y + 5.8, z + distZ],
+      position: [x + ux * 7.6 - uz * 2.8, y + 5.8, z + uz * 7.6 + ux * 2.8],
       target: [x, y, z],
     };
   }, [selectedNodeId]);
@@ -158,11 +330,16 @@ export function TopologyCanvas({
     const height = container.clientHeight || window.innerHeight;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#05070E');
-    scene.fog = new THREE.FogExp2('#05070E', 0.0165);
+    scene.background = new THREE.Color('#04070F');
+    scene.fog = new THREE.FogExp2('#04070F', 0.0042);
 
-    const camera = new THREE.PerspectiveCamera(46, width / height, 0.1, 180);
-    camera.position.set(...CAMERA_PRESETS.overview.position);
+    const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 220);
+    const initPos = latLonToVector3(
+      GLOBE_CAMERA_PRESETS['global-orbit'].lat,
+      GLOBE_CAMERA_PRESETS['global-orbit'].lon,
+      getGlobeResponsiveDistance(GLOBE_CAMERA_PRESETS['global-orbit'].distance, width, height),
+    );
+    camera.position.set(initPos[0], initPos[1], initPos[2]);
 
     let renderer: THREE.WebGLRenderer;
     try {
@@ -177,7 +354,7 @@ export function TopologyCanvas({
 
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.12;
+    renderer.toneMappingExposure = 1.08;
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     renderer.setSize(width, height);
     renderer.shadowMap.enabled = false;
@@ -192,121 +369,167 @@ export function TopologyCanvas({
     scene.environment = envTarget.texture;
     pmremGenerator.dispose();
 
-    // Post-processing UnrealBloomPass on hardware GPU (skipped on software WebGL for speed)
+    // Post-processing UnrealBloomPass calibrated (threshold 0.72, strength 0.55, radius 0.45)
+    // so Central Neural Core stays crisp and geometric without blowing out into a solid white ball
     let composer: EffectComposer | null = null;
     let bloomPass: UnrealBloomPass | null = null;
     if (!isSoftwareGl) {
       composer = new EffectComposer(renderer);
       composer.addPass(new RenderPass(scene, camera));
-      bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.72, 0.45, 0.42);
+      bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.55, 0.45, 0.72);
       composer.addPass(bloomPass);
     }
 
-    // Balanced lighting rig (warm/cool contrast + central neural beacon)
-    const hemiLight = new THREE.HemisphereLight('#7DD3FC', '#0A0F1E', 0.95);
+    // Balanced cinematic lighting rig
+    const hemiLight = new THREE.HemisphereLight('#7DD3FC', '#080D1B', 0.95);
     scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight('#FFEAD5', 1.35);
-    keyLight.position.set(16, 28, 18);
+    const keyLight = new THREE.DirectionalLight('#FFEAD5', 1.32);
+    keyLight.position.set(18, 28, 22);
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight('#00F0FF', 0.75);
-    rimLight.position.set(-18, 12, -20);
+    const rimLight = new THREE.DirectionalLight('#00E5FF', 0.78);
+    rimLight.position.set(-20, 14, -22);
     scene.add(rimLight);
 
-    const coreLight = new THREE.PointLight('#00F0FF', 3.4, 24, 1.5);
-    coreLight.position.set(0, 3.2, 0);
-    scene.add(coreLight);
+    // Shared Ambient Deep-Space Telemetry Starfield
+    const dustCount = isSoftwareGl ? 240 : 620;
+    const dustPositions = new Float32Array(dustCount * 3);
+    const dustColors = new Float32Array(dustCount * 3);
+    const cCyan = new THREE.Color('#00F0FF');
+    const cSlate = new THREE.Color('#3B82F6');
+    for (let i = 0; i < dustCount; i++) {
+      const r = 24 + Math.random() * 44;
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.acos(2 * Math.random() - 1);
+      dustPositions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+      dustPositions[i * 3 + 1] = r * Math.cos(phi);
+      dustPositions[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
 
-    // OrbitControls with smooth damping
-    const controls = new OrbitControls(camera, renderer.domElement);
-    controls.target.set(...CAMERA_PRESETS.overview.target);
-    controls.enableDamping = !isSoftwareGl;
-    controls.dampingFactor = 0.06;
-    controls.minDistance = 6.5;
-    controls.maxDistance = 44;
-    controls.maxPolarAngle = Math.PI / 2 - 0.06;
-    controls.minPolarAngle = 0.18;
-    controls.update();
+      const mixCol = i % 3 === 0 ? cCyan : cSlate;
+      dustColors[i * 3] = mixCol.r;
+      dustColors[i * 3 + 1] = mixCol.g;
+      dustColors[i * 3 + 2] = mixCol.b;
+    }
+    const dustGeo = new THREE.BufferGeometry();
+    dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPositions, 3));
+    dustGeo.setAttribute('color', new THREE.BufferAttribute(dustColors, 3));
+    const dustPoints = new THREE.Points(
+      dustGeo,
+      new THREE.PointsMaterial({
+        size: 0.16,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.6,
+        depthWrite: false,
+      }),
+    );
+    scene.add(dustPoints);
 
-    const cancelCameraTransition = () => {
-      cameraRequestRef.current.active = false;
+    // =========================================================================
+    // VIEW A: Real-World 3D Global Threat Map
+    // =========================================================================
+    const globeWorld = buildGlobeWorld(renderer.capabilities.getMaxAnisotropy());
+    globeWorld.root.visible = viewModeRef.current === 'global';
+    scene.add(globeWorld.root);
+
+    let activeGlobeScenarioId: string | null = null;
+    let dynamicAttackArcs: DynamicAttackArcVisual[] = [];
+
+    const clearDynamicGlobeArcs = () => {
+      dynamicAttackArcs.forEach((arc) => {
+        globeWorld.dynamicAttackGroup.remove(arc.tube);
+        arc.tube.geometry.dispose();
+        arc.mat.dispose();
+      });
+      dynamicAttackArcs = [];
     };
-    controls.addEventListener('start', cancelCameraTransition);
+
+    const rebuildDynamicGlobeArcs = (scenarioId: string | null) => {
+      clearDynamicGlobeArcs();
+      if (!scenarioId || !(scenarioId in ATTACK_SCENARIOS)) return;
+      const sc = ATTACK_SCENARIOS[scenarioId as keyof typeof ATTACK_SCENARIOS];
+      const dstHub = globeWorld.hubRigs.get(sc.targetHubId);
+      if (!dstHub) return;
+
+      const origins = [sc.originHubId, ...sc.secondaryOriginHubIds];
+      const beamColor = sc.isFalsePositive ? STATUS_COLORS.warning : STATUS_COLORS.critical;
+      origins.forEach((origId, idx) => {
+        const srcHub = globeWorld.hubRigs.get(origId);
+        if (!srcHub) return;
+        const curve = buildGeoArcCurve(srcHub.surfacePos, dstHub.surfacePos, 0.45 + idx * 0.25);
+        const tubeGeo = new THREE.TubeGeometry(curve, 44, idx === 0 ? 0.08 : 0.055, 8, false);
+        const mat = new THREE.MeshBasicMaterial({
+          color: beamColor,
+          transparent: true,
+          opacity: 0.72,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        const tube = new THREE.Mesh(tubeGeo, mat);
+        globeWorld.dynamicAttackGroup.add(tube);
+        dynamicAttackArcs.push({
+          sourceHubId: origId,
+          targetHubId: sc.targetHubId,
+          curve,
+          tube,
+          mat,
+        });
+      });
+    };
+
+    // =========================================================================
+    // VIEW B: Internal Enterprise 3D Network Topology
+    // =========================================================================
+    const topologyWorld = new THREE.Group();
+    topologyWorld.visible = viewModeRef.current === 'topology';
+    scene.add(topologyWorld);
+
+    const coreLight = new THREE.PointLight('#00F0FF', 2.4, 24, 1.5);
+    coreLight.position.set(0, 3.2, 0);
+    topologyWorld.add(coreLight);
 
     // Holographic floor grid with pulsing radar sweep
     const floorMaterial = createHoloFloorMaterial();
     const floorPlane = new THREE.Mesh(new THREE.PlaneGeometry(72, 72, 1, 1), floorMaterial);
     floorPlane.rotation.x = -Math.PI / 2;
     floorPlane.position.y = 0;
-    scene.add(floorPlane);
+    topologyWorld.add(floorPlane);
 
-    // Subtle deep dark substrate plane beneath grid (offset by 0.025 to prevent Z-fighting)
     const baseSubFloor = new THREE.Mesh(
       new THREE.CircleGeometry(36, 48),
       new THREE.MeshStandardMaterial({
-        color: '#060A16',
-        roughness: 0.85,
-        metalness: 0.25,
+        color: '#03060E',
+        roughness: 0.9,
+        metalness: 0.2,
       }),
     );
     baseSubFloor.rotation.x = -Math.PI / 2;
-    baseSubFloor.position.y = -0.03;
-    scene.add(baseSubFloor);
+    baseSubFloor.position.y = -0.025;
+    topologyWorld.add(baseSubFloor);
 
-    // Ambient 3D data-dust starfield
-    const dustCount = 420;
-    const dustPositions = new Float32Array(dustCount * 3);
-    const dustColors = new Float32Array(dustCount * 3);
-    const cCyan = new THREE.Color('#00F0FF');
-    const cSlate = new THREE.Color('#64748B');
-    for (let i = 0; i < dustCount; i++) {
-      const r = 8 + Math.random() * 34;
-      const theta = Math.random() * Math.PI * 2;
-      dustPositions[i * 3] = Math.cos(theta) * r;
-      dustPositions[i * 3 + 1] = 0.8 + Math.random() * 16;
-      dustPositions[i * 3 + 2] = Math.sin(theta) * r;
-      const col = i % 3 === 0 ? cCyan : cSlate;
-      dustColors[i * 3] = col.r;
-      dustColors[i * 3 + 1] = col.g;
-      dustColors[i * 3 + 2] = col.b;
-    }
-    const dustGeo = new THREE.BufferGeometry();
-    dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPositions, 3));
-    dustGeo.setAttribute('color', new THREE.BufferAttribute(dustColors, 3));
-    const dustMat = new THREE.PointsMaterial({
-      size: 0.14,
-      vertexColors: true,
-      transparent: true,
-      opacity: 0.52,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    });
-    const dustPoints = new THREE.Points(dustGeo, dustMat);
-    scene.add(dustPoints);
-
-    // Build all 9 procedural composite 3D nodes
+    // Build all 9 procedural enterprise nodes
     const nodeRigs = new Map<string, NodeRig>();
-    const hitProxies: THREE.Object3D[] = [];
+    const topologyHitProxies: THREE.Object3D[] = [];
     socStateRef.current.nodes.forEach((node, idx) => {
       const rig = buildProceduralNodeRig(node, idx);
       nodeRigs.set(node.id, rig);
-      hitProxies.push(rig.hitProxy);
-      scene.add(rig.root);
+      topologyWorld.add(rig.root);
+      topologyHitProxies.push(rig.hitProxy);
     });
 
-    // Build curved 3D CatmullRomCurve3 connections & dynamic attack laser tubes
+    // Curved 3D topology connections
     const linkVisuals: LinkVisual[] = [];
-    TOPOLOGY_LINKS.forEach((link) => {
-      const src = nodeRigs.get(link.source);
-      const dst = nodeRigs.get(link.target);
+    TOPOLOGY_LINKS.forEach((lnk) => {
+      const src = socStateRef.current.nodes.find((n) => n.id === lnk.source);
+      const dst = socStateRef.current.nodes.find((n) => n.id === lnk.target);
       if (!src || !dst) return;
 
-      const p0 = src.basePosition.clone();
-      const p2 = dst.basePosition.clone();
+      const p0 = new THREE.Vector3(src.position[0], src.position[1], src.position[2]);
+      const p2 = new THREE.Vector3(dst.position[0], dst.position[1], dst.position[2]);
       const mid = p0.clone().add(p2).multiplyScalar(0.5);
       const dist = p0.distanceTo(p2);
-      mid.y += Math.min(3.4, 0.9 + dist * 0.14);
+      mid.y += Math.min(3.4, 1.0 + dist * 0.13);
 
       const curve = new THREE.CatmullRomCurve3([p0, mid, p2]);
       const pts = curve.getPoints(32);
@@ -314,28 +537,28 @@ export function TopologyCanvas({
       const baseMat = new THREE.LineBasicMaterial({
         color: '#00F0FF',
         transparent: true,
-        opacity: 0.34,
+        opacity: 0.3,
+        depthWrite: false,
       });
       const baseLine = new THREE.Line(lineGeo, baseMat);
-      scene.add(baseLine);
+      topologyWorld.add(baseLine);
 
-      // Pulsing attack laser arc (shown when link is under active attack)
-      const tubeGeo = new THREE.TubeGeometry(curve, 32, 0.085, 6, false);
+      const tubeGeo = new THREE.TubeGeometry(curve, 28, 0.068, 6, false);
       const laserMat = new THREE.MeshBasicMaterial({
         color: '#FF2A55',
         transparent: true,
-        opacity: 0,
+        opacity: 0.0,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
       const laserTube = new THREE.Mesh(tubeGeo, laserMat);
       laserTube.visible = false;
-      scene.add(laserTube);
+      topologyWorld.add(laserTube);
 
       linkVisuals.push({
-        id: link.id,
-        sourceId: link.source,
-        targetId: link.target,
+        id: lnk.id,
+        sourceId: lnk.source,
+        targetId: lnk.target,
         curve,
         baseLine,
         baseMat,
@@ -344,138 +567,198 @@ export function TopologyCanvas({
       });
     });
 
-    // InstancedMesh for 180 sleek directional glowing data-pulse streaks along CatmullRomCurve3 links
-    const packetsPerLink = 12;
-    const totalPackets = linkVisuals.length * packetsPerLink;
+    // InstancedMesh Data Packets for Internal Topology
+    const packetsPerLink = isSoftwareGl ? 7 : 12;
+    const totalTopoPackets = linkVisuals.length * packetsPerLink;
     const packetGeo = new THREE.SphereGeometry(0.058, 8, 8);
     const packetMat = new THREE.MeshBasicMaterial({
-      color: '#FFFFFF',
-      transparent: true,
-      opacity: 0.95,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const packetMesh = new THREE.InstancedMesh(packetGeo, packetMat, totalPackets);
-    packetMesh.frustumCulled = false;
-    packetMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-
-    const packets: PacketParticle[] = [];
-    for (let li = 0; li < linkVisuals.length; li++) {
-      for (let pi = 0; pi < packetsPerLink; pi++) {
-        packets.push({
-          linkIndex: li,
-          t: pi / packetsPerLink + Math.random() * 0.05,
-          speed: 0.14 + Math.random() * 0.14,
-          direction: pi % 2 === 0 ? 1 : -1,
-        });
-        packetMesh.setColorAt(li * packetsPerLink + pi, STATUS_COLORS.healthy);
-      }
-    }
-    if (packetMesh.instanceColor) {
-      packetMesh.instanceColor.needsUpdate = true;
-    }
-    scene.add(packetMesh);
-
-    // Mitigation Particle Burst Pool (InstancedMesh triggered when severing malicious links)
-    const maxBurstParticles = 140;
-    const burstGeo = new THREE.OctahedronGeometry(0.11, 0);
-    const burstMat = new THREE.MeshBasicMaterial({
       color: '#FFFFFF',
       transparent: true,
       opacity: 0.92,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
+    const topoPacketMesh = new THREE.InstancedMesh(packetGeo, packetMat, totalTopoPackets);
+    topoPacketMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    topologyWorld.add(topoPacketMesh);
+
+    const topoPackets: PacketParticle[] = [];
+    for (let li = 0; li < linkVisuals.length; li++) {
+      for (let k = 0; k < packetsPerLink; k++) {
+        topoPackets.push({
+          linkIndex: li,
+          t: (k / packetsPerLink + li * 0.07) % 1,
+          speed: 0.16 + ((li * 13 + k * 7) % 11) * 0.015,
+          direction: k % 2 === 0 ? 1 : -1,
+        });
+      }
+    }
+
+    // Mitigation Particle Burst Pool (shared across worlds)
+    const maxBurstParticles = 180;
+    const burstGeo = new THREE.OctahedronGeometry(0.09, 0);
+    const burstMat = new THREE.MeshBasicMaterial({
+      color: '#FFFFFF',
+      transparent: true,
+      opacity: 0.95,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
     const burstMesh = new THREE.InstancedMesh(burstGeo, burstMat, maxBurstParticles);
-    burstMesh.frustumCulled = false;
+    burstMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     burstMesh.count = 0;
     scene.add(burstMesh);
 
     const activeBursts: BurstParticle[] = [];
     let lastMitigationNonce = socStateRef.current.mitigationEventNonce;
 
-    function spawnMitigationBurst(targetNodeIds: string[]) {
-      activeBursts.length = 0;
-      const perNode = Math.max(18, Math.floor(maxBurstParticles / Math.max(1, targetNodeIds.length)));
-      targetNodeIds.forEach((id) => {
-        const rig = nodeRigs.get(id);
+    const spawnMitigationBurst = (nodeIds: string[], hubId: string | null) => {
+      const emerald = new THREE.Color('#10B981');
+      const cyan = new THREE.Color('#00F0FF');
+
+      if (viewModeRef.current === 'global' && hubId) {
+        const hubRig = globeWorld.hubRigs.get(hubId);
+        if (hubRig) {
+          const worldOrigin = new THREE.Vector3();
+          hubRig.anchor.getWorldPosition(worldOrigin);
+          for (let i = 0; i < 42; i++) {
+            if (activeBursts.length >= maxBurstParticles) activeBursts.shift();
+            const dir = new THREE.Vector3(
+              Math.random() - 0.5,
+              Math.random() - 0.5,
+              Math.random() - 0.5,
+            )
+              .normalize()
+              .multiplyScalar(2.4 + Math.random() * 4.2);
+            activeBursts.push({
+              pos: worldOrigin.clone(),
+              vel: dir,
+              life: 0,
+              maxLife: 0.85 + Math.random() * 0.45,
+              color: i % 2 === 0 ? emerald.clone() : cyan.clone(),
+            });
+          }
+        }
+        return;
+      }
+
+      nodeIds.forEach((nid) => {
+        const rig = nodeRigs.get(nid);
         if (!rig) return;
-        for (let i = 0; i < perNode && activeBursts.length < maxBurstParticles; i++) {
-          const theta = Math.random() * Math.PI * 2;
-          const phi = Math.acos(2 * Math.random() - 1);
-          const speed = 3.2 + Math.random() * 5.2;
+        const origin = rig.basePosition.clone();
+        for (let i = 0; i < 24; i++) {
+          if (activeBursts.length >= maxBurstParticles) activeBursts.shift();
+          const dir = new THREE.Vector3(
+            Math.random() - 0.5,
+            Math.random() * 0.75 + 0.15,
+            Math.random() - 0.5,
+          )
+            .normalize()
+            .multiplyScalar(2.6 + Math.random() * 4.0);
           activeBursts.push({
-            pos: rig.basePosition.clone(),
-            vel: new THREE.Vector3(
-              Math.sin(phi) * Math.cos(theta) * speed,
-              Math.abs(Math.cos(phi)) * speed * 0.8 + 0.6,
-              Math.sin(phi) * Math.sin(theta) * speed,
-            ),
+            pos: origin.clone(),
+            vel: dir,
             life: 0,
-            maxLife: 0.9 + Math.random() * 0.55,
-            color: i % 2 === 0 ? STATUS_COLORS.shielded.clone() : STATUS_COLORS.healthy.clone(),
+            maxLife: 0.75 + Math.random() * 0.5,
+            color: i % 2 === 0 ? emerald.clone() : cyan.clone(),
           });
         }
       });
-    }
+    };
 
-    // Raycasting for throttled hover tooltip & click-to-focus
+    // OrbitControls with zero-fight smooth damping
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(0, 0, 0);
+    controls.enableDamping = !isSoftwareGl;
+    controls.dampingFactor = 0.05;
+    controls.rotateSpeed = 0.65;
+    controls.zoomSpeed = 0.8;
+    controls.minDistance = 14.5;
+    controls.maxDistance = 84;
+    controls.maxPolarAngle = Math.PI - 0.15;
+    controls.minPolarAngle = 0.15;
+    controls.update();
+
+    let isUserInteracting = false;
+    const onControlStart = () => {
+      isUserInteracting = true;
+      cameraRequestRef.current.active = false;
+    };
+    const onControlEnd = () => {
+      isUserInteracting = false;
+    };
+    const cancelCameraTransition = () => {
+      cameraRequestRef.current.active = false;
+    };
+    controls.addEventListener('start', onControlStart);
+    controls.addEventListener('end', onControlEnd);
+    renderer.domElement.addEventListener('wheel', cancelCameraTransition, { passive: true });
+
+    // Dual-World Interactive Raycasting (Hover & Click)
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
-    let hoveredNodeId: string | null = null;
-    let lastHoverCheck = 0;
-    let pointerDownX = 0;
-    let pointerDownY = 0;
+    let pointerDownPos = { x: 0, y: 0 };
+    let hoveredTarget: { kind: 'topology' | 'geo'; id: string } | null = null;
+    let lastHoverEmit = 0;
 
-    const getHitNode = (clientX: number, clientY: number): string | null => {
+    const pickTarget = (clientX: number, clientY: number): { kind: 'topology' | 'geo'; id: string } | null => {
       const rect = renderer.domElement.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return null;
+      if (rect.width === 0 || rect.height === 0) return null;
       pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
       pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointerNdc, camera);
-      const hits = raycaster.intersectObjects(hitProxies, false);
-      if (hits.length > 0) {
-        return (hits[0].object.userData?.nodeId as string) ?? null;
+
+      const targets = viewModeRef.current === 'global' ? globeWorld.hitProxies : topologyHitProxies;
+      const hits = raycaster.intersectObjects(targets, false);
+      if (hits.length === 0) return null;
+      const ud = hits[0].object.userData as { kind?: 'topology' | 'geo'; nodeId?: string; hubId?: string };
+      if (ud.kind === 'geo' && ud.hubId) {
+        return { kind: 'geo', id: ud.hubId };
+      }
+      if (ud.kind === 'topology' && ud.nodeId) {
+        return { kind: 'topology', id: ud.nodeId };
       }
       return null;
     };
 
-    const onPointerMove = (ev: PointerEvent) => {
+    const onPointerMove = (e: PointerEvent) => {
       const now = performance.now();
-      if (now - lastHoverCheck < 45) return;
-      lastHoverCheck = now;
+      if (now - lastHoverEmit < 36) return;
+      lastHoverEmit = now;
 
-      const hitId = getHitNode(ev.clientX, ev.clientY);
-      hoveredNodeId = hitId;
-      renderer.domElement.style.cursor = hitId ? 'pointer' : 'grab';
-      if (hitId) {
-        onHoverNodeRef.current({
-          nodeId: hitId,
-          screenX: ev.clientX,
-          screenY: ev.clientY,
-        });
+      const hit = pickTarget(e.clientX, e.clientY);
+      hoveredTarget = hit;
+      renderer.domElement.style.cursor = hit ? 'pointer' : 'grab';
+      if (hit) {
+        onHoverNodeRef.current({ kind: hit.kind, id: hit.id, screenX: e.clientX, screenY: e.clientY });
       } else {
         onHoverNodeRef.current(null);
       }
     };
 
-    const onPointerDown = (ev: PointerEvent) => {
-      pointerDownX = ev.clientX;
-      pointerDownY = ev.clientY;
+    const onPointerDown = (e: PointerEvent) => {
+      pointerDownPos = { x: e.clientX, y: e.clientY };
     };
 
-    const onPointerUp = (ev: PointerEvent) => {
-      const dx = ev.clientX - pointerDownX;
-      const dy = ev.clientY - pointerDownY;
-      if (dx * dx + dy * dy > 36) return; // Ignore orbit drag
-      const hitId = getHitNode(ev.clientX, ev.clientY);
-      if (hitId) {
-        onSelectNodeRef.current(hitId);
+    const onPointerUp = (e: PointerEvent) => {
+      const dx = e.clientX - pointerDownPos.x;
+      const dy = e.clientY - pointerDownPos.y;
+      if (Math.hypot(dx, dy) > 6) return;
+
+      const hit = pickTarget(e.clientX, e.clientY);
+      if (!hit) return;
+
+      if (hit.kind === 'topology') {
+        onSelectNodeRef.current(hit.id);
+      } else {
+        const hub = GEO_HUB_MAP[hit.id];
+        const shouldDrillDown = hub?.type === 'datacenter';
+        onSelectGeoHubRef.current(hit.id, shouldDrillDown);
       }
     };
 
     const onPointerLeave = () => {
-      hoveredNodeId = null;
+      hoveredTarget = null;
       onHoverNodeRef.current(null);
     };
 
@@ -484,7 +767,6 @@ export function TopologyCanvas({
     renderer.domElement.addEventListener('pointerup', onPointerUp);
     renderer.domElement.addEventListener('pointerleave', onPointerLeave);
 
-    // WebGL context loss resilience
     let contextLost = false;
     const onContextLost = (e: Event) => {
       e.preventDefault();
@@ -496,10 +778,11 @@ export function TopologyCanvas({
     renderer.domElement.addEventListener('webglcontextlost', onContextLost);
     renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
 
-    // Responsive ResizeObserver
+    // Responsive ResizeObserver with immediate repaint to eliminate resize flicker
     const handleResize = () => {
       const w = container.clientWidth || window.innerWidth;
       const h = container.clientHeight || window.innerHeight;
+      if (w <= 0 || h <= 0) return;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
@@ -509,21 +792,27 @@ export function TopologyCanvas({
       if (bloomPass) {
         bloomPass.resolution.set(w, h);
       }
+      if (!contextLost) {
+        if (composer && !isSoftwareGl) {
+          composer.render();
+        } else {
+          renderer.render(scene, camera);
+        }
+      }
     };
     window.addEventListener('resize', handleResize);
     const resizeObserver = new ResizeObserver(handleResize);
     resizeObserver.observe(container);
 
-    // Pre-warm shaders on GPU
     if (!isSoftwareGl) {
       renderer.compile(scene, camera);
     }
 
-    // Animation loop with software WebGL fence-sync pacing (`afterDraw`)
+    const clock = new THREE.Clock();
     let disposed = false;
     let frameId = 0;
-    let prevTime = performance.now();
     let elapsed = 0;
+    let lastViewMode: SpatialViewMode = viewModeRef.current;
 
     function afterDraw(cb: () => void) {
       if (disposed) return;
@@ -534,13 +823,15 @@ export function TopologyCanvas({
       }
       const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
       gl.flush();
+      let polls = 0;
       const poll = () => {
         if (disposed) {
           if (sync) gl.deleteSync(sync);
           return;
         }
+        polls += 1;
         const state = sync ? gl.getSyncParameter(sync, gl.SYNC_STATUS) : gl.SIGNALED;
-        if (state === gl.UNSIGNALED) {
+        if (state === gl.UNSIGNALED && polls < 30) {
           frameId = window.setTimeout(poll, 5);
         } else {
           if (sync) gl.deleteSync(sync);
@@ -557,238 +848,495 @@ export function TopologyCanvas({
         return;
       }
 
-      const now = performance.now();
-      const dt = Math.min(0.05, Math.max(0.001, (now - prevTime) / 1000));
-      prevTime = now;
+      const dt = Math.min(clock.getDelta(), 0.05);
       elapsed += dt;
 
+      const mode = viewModeRef.current;
       const state = socStateRef.current;
-      const selectedId = selectedNodeIdRef.current;
-      const activeAttackLinks = new Set(state.attackLinkIds);
-      const isWarningScenario =
-        state.activeScenarioId !== null && ATTACK_SCENARIOS[state.activeScenarioId].isFalsePositive;
+      const policy = adminPolicyRef.current;
+
+      // Sync OrbitControls limits & world visibility when viewMode switches
+      if (mode !== lastViewMode) {
+        lastViewMode = mode;
+        globeWorld.root.visible = mode === 'global';
+        topologyWorld.visible = mode === 'topology';
+        if (mode === 'global') {
+          controls.minDistance = 14.5;
+          controls.maxDistance = 84;
+          controls.maxPolarAngle = Math.PI - 0.15;
+          controls.minPolarAngle = 0.15;
+          scene.fog = new THREE.FogExp2('#04070F', 0.0042);
+        } else {
+          controls.minDistance = 6.5;
+          controls.maxDistance = 44;
+          controls.maxPolarAngle = Math.PI / 2 - 0.06;
+          controls.minPolarAngle = 0.18;
+          scene.fog = new THREE.FogExp2('#04070F', 0.0155);
+        }
+      }
+
+      const activeScenario = state.activeScenarioId ? ATTACK_SCENARIOS[state.activeScenarioId] : null;
+      const isWarningScenario = Boolean(activeScenario?.isFalsePositive);
       const threatLevelNum =
         state.threatLevel === 'CRITICAL BREACH' ? 1.0 : state.threatLevel === 'ELEVATED' ? 0.45 : 0.0;
+
+      // Posture visual scaling (Standard / Zero-Trust / Full Lockdown)
+      const postureShieldFloor =
+        policy.defensePosture === 'lockdown' ? 0.55 : policy.defensePosture === 'zero-trust' ? 0.2 : 0.0;
+      const postureBoost =
+        policy.defensePosture === 'lockdown' ? 1.35 : policy.defensePosture === 'zero-trust' ? 1.08 : 0.88;
 
       // Detect newly triggered mitigation playbook -> trigger particle burst
       if (state.mitigationEventNonce !== lastMitigationNonce) {
         lastMitigationNonce = state.mitigationEventNonce;
-        spawnMitigationBurst(state.mitigationTargetIds);
+        spawnMitigationBurst(state.mitigationTargetIds, state.mitigationHubId);
       }
 
-      // Smooth damped camera transitions
+      // Exponentially damped zero-fight camera transitions
       if (cameraRequestRef.current.active) {
         _cameraGoalPos.set(...cameraRequestRef.current.position);
         _cameraGoalTarget.set(...cameraRequestRef.current.target);
-        const lambda = 4.5;
-        camera.position.x = THREE.MathUtils.damp(camera.position.x, _cameraGoalPos.x, lambda, dt);
-        camera.position.y = THREE.MathUtils.damp(camera.position.y, _cameraGoalPos.y, lambda, dt);
-        camera.position.z = THREE.MathUtils.damp(camera.position.z, _cameraGoalPos.z, lambda, dt);
-
-        controls.target.x = THREE.MathUtils.damp(controls.target.x, _cameraGoalTarget.x, lambda, dt);
-        controls.target.y = THREE.MathUtils.damp(controls.target.y, _cameraGoalTarget.y, lambda, dt);
-        controls.target.z = THREE.MathUtils.damp(controls.target.z, _cameraGoalTarget.z, lambda, dt);
+        const alpha = 1 - Math.exp(-4.8 * dt);
+        camera.position.lerp(_cameraGoalPos, alpha);
+        controls.target.lerp(_cameraGoalTarget, alpha);
 
         if (
           camera.position.distanceToSquared(_cameraGoalPos) < 0.02 &&
-          controls.target.distanceToSquared(_cameraGoalTarget) < 0.01
+          controls.target.distanceToSquared(_cameraGoalTarget) < 0.015
         ) {
           cameraRequestRef.current.active = false;
         }
       }
       controls.update();
 
-      // Floor radar shader uniforms
-      floorMaterial.uniforms.uTime.value = elapsed;
-      floorMaterial.uniforms.uThreatIntensity.value = THREE.MathUtils.damp(
-        floorMaterial.uniforms.uThreatIntensity.value,
-        threatLevelNum,
-        3.2,
-        dt,
-      );
-
       // Gentle starfield drift
-      dustPoints.rotation.y = elapsed * 0.018;
+      dustPoints.rotation.y = elapsed * 0.014;
 
-      // Core beacon color shift
-      const targetCoreCol =
-        state.threatLevel === 'CRITICAL BREACH'
-          ? STATUS_COLORS.critical
-          : state.threatLevel === 'ELEVATED'
-            ? STATUS_COLORS.warning
-            : STATUS_COLORS.healthy;
-      coreLight.color.lerp(targetCoreCol, 1 - Math.exp(-3.5 * dt));
-
-      // Animate all 9 procedural nodes
-      state.nodes.forEach((node) => {
-        const rig = nodeRigs.get(node.id);
-        if (!rig) return;
-
-        const targetColor = STATUS_COLORS[node.status];
-        const isCritical = node.status === 'critical';
-        const isWarning = node.status === 'warning';
-        const isShielded = node.status === 'shielded' || node.status === 'isolated';
-        const isHighlighted = node.id === selectedId || node.id === hoveredNodeId;
-
-        // Floating/breathing motion + subtle high-frequency glitch vibration when compromised
-        const floatY = Math.sin(elapsed * 1.45 + rig.phaseOffset) * 0.14;
-        const glitchX = isCritical ? (Math.sin(elapsed * 43 + rig.phaseOffset) * 0.055) : 0;
-        const glitchZ = isCritical ? (Math.cos(elapsed * 37 + rig.phaseOffset) * 0.055) : 0;
-        rig.bodyGroup.position.set(glitchX, rig.basePosition.y + floatY, glitchZ);
-
-        // Counter-rotating cores & orbital rings
-        const rotBoost = isCritical ? 2.4 : isWarning ? 1.5 : 1.0;
-        if (rig.spinCore) {
-          rig.spinCore.rotation.y += dt * 0.72 * rotBoost;
-          rig.spinCore.rotation.x += dt * 0.34 * rotBoost;
+      // =======================================================================
+      // ANIMATE VIEW A: REAL-WORLD 3D GLOBAL THREAT MAP
+      // =======================================================================
+      if (mode === 'global') {
+        if (
+          policy.autoRotateGlobe &&
+          !isUserInteracting &&
+          !cameraRequestRef.current.active &&
+          !hoveredTarget &&
+          !activeScenario
+        ) {
+          globeWorld.spinGroup.rotation.y += dt * 0.055;
         }
-        if (rig.outerCage) {
-          rig.outerCage.rotation.y -= dt * 0.45 * rotBoost;
+        globeSpinYRef.current = globeWorld.spinGroup.rotation.y;
+
+        // Rebuild dynamic crimson strike arcs whenever scenario changes
+        if (activeGlobeScenarioId !== state.activeScenarioId) {
+          activeGlobeScenarioId = state.activeScenarioId;
+          rebuildDynamicGlobeArcs(state.activeScenarioId);
         }
-        rig.orbitRings.forEach((ring, ri) => {
-          const dir = ri % 2 === 0 ? 1 : -1;
-          ring.rotation.z += dt * (0.42 + ri * 0.18) * dir * rotBoost;
-          ring.rotation.y += dt * 0.25 * dir * rotBoost;
-        });
 
-        // Smooth color interpolation across emissive & wireframe parts
-        const colorLerp = 1 - Math.exp(-5.0 * dt);
-        rig.emissiveMaterials.forEach((mat) => {
-          mat.color.lerp(targetColor, colorLerp);
-          mat.emissive.lerp(targetColor, colorLerp);
-          const pulseBoost = isCritical
-            ? 2.2 + Math.sin(elapsed * 10) * 0.65
-            : isHighlighted
-              ? 2.0
-              : node.kind === 'neural-core'
-                ? 1.9
-                : 1.45;
-          mat.emissiveIntensity = pulseBoost;
-        });
-        rig.wireframeMaterials.forEach((mat) => {
-          mat.color.lerp(targetColor, colorLerp);
-        });
-        rig.floorRingMat.color.lerp(targetColor, colorLerp);
-        rig.floorRingMat.opacity = isHighlighted ? 0.85 : isCritical ? 0.75 : 0.38;
+        // Fresnel atmosphere & posture orbital rings
+        globeWorld.atmosphereMat.uniforms.uThreatIntensity.value = THREE.MathUtils.damp(
+          globeWorld.atmosphereMat.uniforms.uThreatIntensity.value,
+          threatLevelNum,
+          3.2,
+          dt,
+        );
+        globeWorld.atmosphereMat.uniforms.uPostureBoost.value = THREE.MathUtils.damp(
+          globeWorld.atmosphereMat.uniforms.uPostureBoost.value,
+          postureBoost,
+          4.0,
+          dt,
+        );
+        globeWorld.equatorRingMat.opacity =
+          policy.defensePosture === 'lockdown' ? 0.36 : 0.22;
+        globeWorld.outerPostureRing.rotation.z = elapsed * 0.14;
+        globeWorld.outerPostureRingMat.opacity =
+          policy.defensePosture === 'lockdown'
+            ? 0.42
+            : policy.defensePosture === 'zero-trust'
+              ? 0.24
+              : 0.1;
+        globeWorld.outerPostureRingMat.color.copy(
+          policy.defensePosture === 'lockdown' ? STATUS_COLORS.shielded : STATUS_COLORS.healthy,
+        );
 
-        // Selection ring opacity
-        const selMat = rig.selectionRing.material as THREE.MeshBasicMaterial;
-        selMat.opacity = THREE.MathUtils.damp(selMat.opacity, isHighlighted ? 0.78 : 0.0, 8, dt);
-        selMat.color.lerp(targetColor, colorLerp);
+        // Animate 14 Geo Hubs
+        const attackOriginSet = new Set(
+          activeScenario ? [activeScenario.originHubId, ...activeScenario.secondaryOriginHubIds] : [],
+        );
+        const attackTargetHubId = activeScenario?.targetHubId ?? null;
+        const shieldedHubId = state.mitigationHubId;
 
-        // Animated Warning Wireframe Dome + Shockwave Rings for compromised/warning nodes
-        if (isCritical || isWarning) {
-          rig.warningDome.visible = true;
-          rig.warningMaterial.uniforms.uTime.value = elapsed;
-          rig.warningMaterial.uniforms.uColor.value.lerp(targetColor, colorLerp);
-          rig.warningMaterial.uniforms.uOpacity.value = THREE.MathUtils.damp(
-            rig.warningMaterial.uniforms.uOpacity.value,
-            isCritical ? 0.92 : 0.58,
-            6,
-            dt,
-          );
-          const wScale = 1.0 + Math.sin(elapsed * 5.2 + rig.phaseOffset) * 0.05;
-          rig.warningDome.scale.setScalar(wScale);
+        globeWorld.hubRigs.forEach((rig) => {
+          const isTarget = rig.hub.id === attackTargetHubId;
+          const isOrigin = attackOriginSet.has(rig.hub.id);
+          const isShielded = rig.hub.id === shieldedHubId;
+          const isSelected = rig.hub.id === selectedGeoHubIdRef.current;
 
-          rig.shockwaveRings.forEach((sw, si) => {
-            sw.visible = true;
-            const wavePhase = (elapsed * (isCritical ? 0.95 : 0.55) + si * 0.5) % 1;
-            const s = 1.4 + wavePhase * (isCritical ? 4.4 : 2.8);
-            sw.scale.setScalar(s);
-            const swMat = sw.material as THREE.MeshBasicMaterial;
-            swMat.color.copy(targetColor);
-            swMat.opacity = (1 - wavePhase) * (isCritical ? 0.78 : 0.45);
-          });
-        } else {
-          rig.warningMaterial.uniforms.uOpacity.value = THREE.MathUtils.damp(
-            rig.warningMaterial.uniforms.uOpacity.value,
-            0,
-            7,
-            dt,
-          );
-          if (rig.warningMaterial.uniforms.uOpacity.value < 0.02) {
-            rig.warningDome.visible = false;
+          const isHoveredGeo = hoveredTarget?.kind === 'geo' && hoveredTarget.id === rig.hub.id;
+          // Show 3D micro-labels on all 5 Protected Data Centers plus active attack origins,
+          // selected hubs, or hovered hubs so close European cities never overlap visually.
+          rig.labelSprite.visible =
+            policy.show3dLabels &&
+            (rig.hub.type === 'datacenter' || isOrigin || isTarget || isSelected || isHoveredGeo);
+
+          let targetCol = rig.hub.type === 'datacenter' ? STATUS_COLORS.healthy : new THREE.Color('#38BDF8');
+          if (isTarget || isOrigin) {
+            targetCol = isWarningScenario ? STATUS_COLORS.warning : STATUS_COLORS.critical;
+          } else if (isShielded || (rig.hub.type === 'datacenter' && policy.defensePosture === 'lockdown')) {
+            targetCol = STATUS_COLORS.shielded;
           }
-          rig.shockwaveRings.forEach((sw) => {
-            sw.visible = false;
+
+          rig.beaconMat.color.lerp(targetCol, 1 - Math.exp(-6 * dt));
+          rig.beaconMat.emissive.lerp(targetCol, 1 - Math.exp(-6 * dt));
+          rig.ringMat.color.lerp(targetCol, 1 - Math.exp(-6 * dt));
+          rig.ringMat.opacity = isTarget || isSelected ? 0.92 : rig.hub.type === 'datacenter' ? 0.58 : 0.36;
+
+          // Surface shockwave rings on attacked Data Center / active attack origin
+          if (isTarget || isOrigin) {
+            rig.shockwaveRings.forEach((sw, si) => {
+              sw.visible = true;
+              const phase = (elapsed * (isTarget ? 1.05 : 0.72) + si * 0.5) % 1;
+              const sc = 1.0 + phase * (isTarget ? 4.4 : 2.6);
+              sw.scale.setScalar(sc);
+              const swMat = sw.material as THREE.MeshBasicMaterial;
+              swMat.color.copy(targetCol);
+              swMat.opacity = (1 - phase) * (isTarget ? 0.85 : 0.55);
+            });
+          } else {
+            rig.shockwaveRings.forEach((sw) => {
+              sw.visible = false;
+            });
+          }
+
+          // Emerald Hexagonal Shield Dome on Protected Data Centers (posture baseline or active mitigation)
+          if (rig.shieldDome && rig.shieldMaterial) {
+            const desiredShield = isShielded ? 1.0 : postureShieldFloor;
+            rig.shieldProgress = THREE.MathUtils.damp(rig.shieldProgress, desiredShield, 4.2, dt);
+            if (rig.shieldProgress > 0.03) {
+              rig.shieldDome.visible = true;
+              rig.shieldDome.scale.setScalar(0.55 + rig.shieldProgress * 0.52);
+              rig.shieldDome.rotation.y += dt * 0.5;
+              rig.shieldMaterial.uniforms.uTime.value = elapsed;
+              rig.shieldMaterial.uniforms.uOpacity.value = rig.shieldProgress * 0.9;
+            } else {
+              rig.shieldDome.visible = false;
+            }
+          }
+        });
+
+        // Animate dynamic crimson/amber attack laser arcs
+        dynamicAttackArcs.forEach((arc, idx) => {
+          arc.mat.opacity = 0.42 + 0.42 * (Math.sin(elapsed * 10 + idx) * 0.5 + 0.5);
+        });
+
+        // Animate baseline intercontinental plasma packets (respecting Packet Density slider)
+        const visibleBaselineCount = Math.max(
+          16,
+          Math.min(
+            globeWorld.packets.length,
+            Math.round(globeWorld.packets.length * (policy.packetDensity / 1.2)),
+          ),
+        );
+        globeWorld.packetMesh.count = visibleBaselineCount;
+        for (let i = 0; i < visibleBaselineCount; i++) {
+          const p = globeWorld.packets[i];
+          const arc = globeWorld.arcVisuals[p.arcIndex];
+          p.t += p.speed * dt * p.direction;
+          if (p.t > 1) p.t -= 1;
+          if (p.t < 0) p.t += 1;
+
+          arc.curve.getPoint(p.t, _scratchPos);
+          const nextT = THREE.MathUtils.clamp(p.t + 0.02 * p.direction, 0, 1);
+          arc.curve.getPoint(nextT, _scratchPos2);
+          _scratchPos2.sub(_scratchPos).normalize();
+          if (_scratchPos2.lengthSq() > 0.0001) {
+            _scratchQuat.setFromUnitVectors(_upVec, _scratchPos2);
+          } else {
+            _scratchQuat.identity();
+          }
+          _scratchScale.set(0.85, 3.1, 0.85);
+          _scratchMat4.compose(_scratchPos, _scratchQuat, _scratchScale);
+          globeWorld.packetMesh.setMatrixAt(i, _scratchMat4);
+
+          const pulse = 0.78 + 0.28 * (Math.sin(elapsed * 4.6 + i) * 0.5 + 0.5);
+          _scratchColor
+            .copy(policy.defensePosture === 'lockdown' ? STATUS_COLORS.shielded : STATUS_COLORS.healthy)
+            .multiplyScalar(pulse);
+          globeWorld.packetMesh.setColorAt(i, _scratchColor);
+        }
+        globeWorld.packetMesh.instanceMatrix.needsUpdate = true;
+        if (globeWorld.packetMesh.instanceColor) {
+          globeWorld.packetMesh.instanceColor.needsUpdate = true;
+        }
+
+        // Animate high-velocity attack plasma packets along dynamic strike arcs
+        if (dynamicAttackArcs.length > 0) {
+          const attackCount = Math.min(
+            globeWorld.attackPackets.length,
+            Math.max(12, Math.round(globeWorld.attackPackets.length * (policy.packetDensity / 1.2))),
+          );
+          globeWorld.attackPacketMesh.count = attackCount;
+          const strikeCol = isWarningScenario ? STATUS_COLORS.warning : STATUS_COLORS.critical;
+          for (let i = 0; i < attackCount; i++) {
+            const ap = globeWorld.attackPackets[i];
+            const arc = dynamicAttackArcs[ap.arcSlot % dynamicAttackArcs.length];
+            ap.t = (ap.t + ap.speed * dt * (isWarningScenario ? 0.7 : 1.15)) % 1;
+            arc.curve.getPoint(ap.t, _scratchPos);
+            const nextT = Math.min(1, ap.t + 0.025);
+            arc.curve.getPoint(nextT, _scratchPos2);
+            _scratchPos2.sub(_scratchPos).normalize();
+            if (_scratchPos2.lengthSq() > 0.0001) {
+              _scratchQuat.setFromUnitVectors(_upVec, _scratchPos2);
+            } else {
+              _scratchQuat.identity();
+            }
+            _scratchScale.set(1.15, 4.2, 1.15);
+            _scratchMat4.compose(_scratchPos, _scratchQuat, _scratchScale);
+            globeWorld.attackPacketMesh.setMatrixAt(i, _scratchMat4);
+            globeWorld.attackPacketMesh.setColorAt(i, strikeCol);
+          }
+          globeWorld.attackPacketMesh.instanceMatrix.needsUpdate = true;
+          if (globeWorld.attackPacketMesh.instanceColor) {
+            globeWorld.attackPacketMesh.instanceColor.needsUpdate = true;
+          }
+        } else {
+          globeWorld.attackPacketMesh.count = 0;
+        }
+      }
+
+      // =======================================================================
+      // ANIMATE VIEW B: INTERNAL ENTERPRISE 3D NETWORK TOPOLOGY
+      // =======================================================================
+      if (mode === 'topology') {
+        const selectedId = selectedNodeIdRef.current;
+        const activeAttackLinks = new Set(state.attackLinkIds);
+
+        floorMaterial.uniforms.uTime.value = elapsed;
+        floorMaterial.uniforms.uRadarEnabled.value = policy.showRadarSweep ? 1.0 : 0.0;
+        floorMaterial.uniforms.uThreatIntensity.value = THREE.MathUtils.damp(
+          floorMaterial.uniforms.uThreatIntensity.value,
+          threatLevelNum,
+          3.2,
+          dt,
+        );
+
+        const targetCoreCol =
+          state.threatLevel === 'CRITICAL BREACH'
+            ? STATUS_COLORS.critical
+            : state.threatLevel === 'ELEVATED'
+              ? STATUS_COLORS.warning
+              : policy.defensePosture === 'lockdown'
+                ? STATUS_COLORS.shielded
+                : STATUS_COLORS.healthy;
+        coreLight.color.lerp(targetCoreCol, 1 - Math.exp(-3.5 * dt));
+
+        state.nodes.forEach((node) => {
+          const rig = nodeRigs.get(node.id);
+          if (!rig) return;
+
+          rig.labelSprite.visible = policy.show3dLabels;
+
+          const isCritical = node.status === 'critical';
+          const isWarning = node.status === 'warning';
+          const isShielded = node.status === 'shielded' || node.status === 'isolated';
+          const isSelected = selectedId === node.id;
+          const isHovered = hoveredTarget?.kind === 'topology' && hoveredTarget.id === node.id;
+
+          const targetColor =
+            node.status === 'healthy' && policy.defensePosture === 'lockdown'
+              ? STATUS_COLORS.shielded
+              : STATUS_COLORS[node.status];
+          const colorLerp = 1 - Math.exp(-6 * dt);
+
+          rig.emissiveMaterials.forEach((mat) => {
+            if (node.kind === 'neural-core' && mat.flatShading) {
+              mat.emissive.lerp(targetColor, colorLerp);
+              mat.emissiveIntensity = isCritical
+                ? 0.85 + Math.sin(elapsed * 10) * 0.2
+                : 0.45 + Math.sin(elapsed * 2.2) * 0.06;
+            } else {
+              mat.color.lerp(targetColor, colorLerp);
+              mat.emissive.lerp(targetColor, colorLerp);
+              const baseIntensity = node.kind === 'neural-core' ? 0.92 : 1.08;
+              mat.emissiveIntensity = isCritical
+                ? 1.45 + Math.sin(elapsed * 12 + rig.phaseOffset) * 0.35
+                : isWarning
+                  ? 1.25 + Math.sin(elapsed * 6 + rig.phaseOffset) * 0.2
+                  : baseIntensity;
+            }
           });
+
+          rig.wireframeMaterials.forEach((mat) => {
+            mat.color.lerp(targetColor, colorLerp);
+          });
+          rig.floorRingMat.color.lerp(targetColor, colorLerp);
+          rig.floorRingMat.opacity = isCritical
+            ? 0.82
+            : isSelected || isHovered
+              ? 0.72
+              : policy.defensePosture === 'lockdown'
+                ? 0.56
+                : 0.38;
+
+          const selMat = rig.selectionRing.material as THREE.MeshBasicMaterial;
+          selMat.color.lerp(targetColor, colorLerp);
+          selMat.opacity = THREE.MathUtils.damp(
+            selMat.opacity,
+            isSelected ? 0.92 : isHovered ? 0.55 : 0.0,
+            8,
+            dt,
+          );
+
+          const floatAmp = node.kind === 'neural-core' ? 0.16 : 0.11;
+          const floatY = Math.sin(elapsed * 1.45 + rig.phaseOffset) * floatAmp;
+          if (isCritical) {
+            rig.bodyGroup.position.set(
+              Math.sin(elapsed * 42 + rig.phaseOffset) * 0.04,
+              rig.basePosition.y + floatY,
+              Math.cos(elapsed * 37 + rig.phaseOffset) * 0.04,
+            );
+          } else {
+            rig.bodyGroup.position.set(0, rig.basePosition.y + floatY, 0);
+          }
+
+          if (rig.spinCore) {
+            rig.spinCore.rotation.y += dt * (isCritical ? 2.4 : 0.65);
+            rig.spinCore.rotation.x += dt * 0.32;
+          }
+          if (rig.outerCage) {
+            rig.outerCage.rotation.y -= dt * (isCritical ? 1.8 : 0.4);
+          }
+          rig.orbitRings.forEach((ring, ri) => {
+            const dir = ri % 2 === 0 ? 1 : -1;
+            ring.rotation.y += dt * (0.45 + ri * 0.2) * dir;
+            ring.rotation.z += dt * 0.18 * dir;
+          });
+
+          if (isCritical || isWarning) {
+            rig.warningDome.visible = true;
+            rig.warningMaterial.uniforms.uTime.value = elapsed;
+            rig.warningMaterial.uniforms.uColor.value.copy(targetColor);
+            rig.warningMaterial.uniforms.uOpacity.value = THREE.MathUtils.damp(
+              rig.warningMaterial.uniforms.uOpacity.value,
+              isCritical ? 0.88 : 0.55,
+              6,
+              dt,
+            );
+            const wScale = 1.0 + Math.sin(elapsed * 5.2 + rig.phaseOffset) * 0.05;
+            rig.warningDome.scale.setScalar(wScale);
+
+            rig.shockwaveRings.forEach((sw, si) => {
+              sw.visible = true;
+              const wavePhase = (elapsed * (isCritical ? 0.95 : 0.55) + si * 0.5) % 1;
+              const s = 1.4 + wavePhase * (isCritical ? 4.4 : 2.8);
+              sw.scale.setScalar(s);
+              const swMat = sw.material as THREE.MeshBasicMaterial;
+              swMat.color.copy(targetColor);
+              swMat.opacity = (1 - wavePhase) * (isCritical ? 0.78 : 0.45);
+            });
+          } else {
+            rig.warningMaterial.uniforms.uOpacity.value = THREE.MathUtils.damp(
+              rig.warningMaterial.uniforms.uOpacity.value,
+              0,
+              7,
+              dt,
+            );
+            if (rig.warningMaterial.uniforms.uOpacity.value < 0.02) {
+              rig.warningDome.visible = false;
+            }
+            rig.shockwaveRings.forEach((sw) => {
+              sw.visible = false;
+            });
+          }
+
+          // Shield dome responds to mitigation AND Defense Posture (Lockdown/Zero-Trust perimeter aura)
+          const targetShield = isShielded ? 1 : postureShieldFloor * (node.layer === 'dmz' || node.layer === 'core' ? 0.75 : 0.4);
+          rig.shieldProgress = THREE.MathUtils.damp(rig.shieldProgress, targetShield, 4.8, dt);
+          if (rig.shieldProgress > 0.03) {
+            rig.shieldDome.visible = true;
+            rig.shieldDome.scale.setScalar(0.45 + rig.shieldProgress * 0.55);
+            rig.shieldDome.rotation.y += dt * 0.35;
+            rig.shieldMaterial.uniforms.uTime.value = elapsed;
+            rig.shieldMaterial.uniforms.uOpacity.value = rig.shieldProgress * 0.9;
+          } else {
+            rig.shieldDome.visible = false;
+          }
+        });
+
+        linkVisuals.forEach((lv, idx) => {
+          const isAttackLink = activeAttackLinks.has(lv.id);
+          if (isAttackLink) {
+            const beamColor = isWarningScenario ? STATUS_COLORS.warning : STATUS_COLORS.critical;
+            lv.baseMat.color.lerp(beamColor, 1 - Math.exp(-8 * dt));
+            lv.baseMat.opacity = 0.78;
+            lv.laserTube.visible = true;
+            lv.laserMat.color.copy(beamColor);
+            lv.laserMat.opacity = 0.36 + 0.34 * (Math.sin(elapsed * 11 + idx) * 0.5 + 0.5);
+          } else {
+            lv.baseMat.color.lerp(
+              policy.defensePosture === 'lockdown' ? STATUS_COLORS.shielded : STATUS_COLORS.healthy,
+              1 - Math.exp(-4 * dt),
+            );
+            lv.baseMat.opacity = 0.28;
+            lv.laserTube.visible = false;
+          }
+        });
+
+        const visibleTopoCount = Math.max(
+          24,
+          Math.min(
+            topoPackets.length,
+            Math.round(topoPackets.length * (policy.packetDensity / 1.2)),
+          ),
+        );
+        topoPacketMesh.count = visibleTopoCount;
+        for (let i = 0; i < visibleTopoCount; i++) {
+          const p = topoPackets[i];
+          const lv = linkVisuals[p.linkIndex];
+          const isAttackLink = activeAttackLinks.has(lv.id);
+          const speedMult = isAttackLink ? (isWarningScenario ? 2.1 : 3.6) : 1.0;
+
+          p.t += p.speed * speedMult * dt * p.direction;
+          if (p.t > 1) p.t -= 1;
+          if (p.t < 0) p.t += 1;
+
+          lv.curve.getPoint(p.t, _scratchPos);
+          const nextT = THREE.MathUtils.clamp(p.t + 0.015 * p.direction, 0, 1);
+          lv.curve.getPoint(nextT, _scratchPos2);
+
+          const stretch = isAttackLink ? 4.4 : 2.8;
+          const thickness = isAttackLink ? 1.15 : 0.78;
+          _scratchScale.set(thickness, stretch, thickness);
+          _scratchPos2.sub(_scratchPos).normalize();
+          if (_scratchPos2.lengthSq() > 0.0001) {
+            _scratchQuat.setFromUnitVectors(_upVec, _scratchPos2);
+          } else {
+            _scratchQuat.identity();
+          }
+          _scratchMat4.compose(_scratchPos, _scratchQuat, _scratchScale);
+          topoPacketMesh.setMatrixAt(i, _scratchMat4);
+
+          const srcNode = state.nodes.find((n) => n.id === lv.sourceId);
+          const dstNode = state.nodes.find((n) => n.id === lv.targetId);
+          const glowPulse = 0.78 + 0.32 * (Math.sin(elapsed * 5.2 + i * 0.7) * 0.5 + 0.5);
+          if (isAttackLink) {
+            _scratchColor
+              .copy(isWarningScenario ? STATUS_COLORS.warning : STATUS_COLORS.critical)
+              .multiplyScalar(glowPulse * 1.12);
+          } else if (srcNode?.status === 'shielded' || dstNode?.status === 'shielded') {
+            _scratchColor.copy(STATUS_COLORS.shielded).multiplyScalar(glowPulse);
+          } else {
+            _scratchColor.copy(STATUS_COLORS.healthy).multiplyScalar(glowPulse);
+          }
+          topoPacketMesh.setColorAt(i, _scratchColor);
         }
-
-        // Animated Glowing Emerald/Cyan Hexagonal Shield Dome on mitigated nodes
-        const targetShield = isShielded ? 1 : 0;
-        rig.shieldProgress = THREE.MathUtils.damp(rig.shieldProgress, targetShield, 4.8, dt);
-        if (rig.shieldProgress > 0.02) {
-          rig.shieldDome.visible = true;
-          rig.shieldDome.scale.setScalar(0.35 + rig.shieldProgress * 0.65);
-          rig.shieldDome.rotation.y += dt * 0.35;
-          rig.shieldMaterial.uniforms.uTime.value = elapsed;
-          rig.shieldMaterial.uniforms.uOpacity.value = rig.shieldProgress * 0.95;
-        } else {
-          rig.shieldDome.visible = false;
+        topoPacketMesh.instanceMatrix.needsUpdate = true;
+        if (topoPacketMesh.instanceColor) {
+          topoPacketMesh.instanceColor.needsUpdate = true;
         }
-      });
-
-      // Animate Curved Links & Attack Laser Arcs
-      linkVisuals.forEach((lv, idx) => {
-        const isAttackLink = activeAttackLinks.has(lv.id);
-        if (isAttackLink) {
-          const beamColor = isWarningScenario ? STATUS_COLORS.warning : STATUS_COLORS.critical;
-          lv.baseMat.color.lerp(beamColor, 1 - Math.exp(-8 * dt));
-          lv.baseMat.opacity = 0.78;
-          lv.laserTube.visible = true;
-          lv.laserMat.color.copy(beamColor);
-          lv.laserMat.opacity = 0.36 + 0.34 * (Math.sin(elapsed * 11 + idx) * 0.5 + 0.5);
-        } else {
-          lv.baseMat.color.lerp(STATUS_COLORS.healthy, 1 - Math.exp(-4 * dt));
-          lv.baseMat.opacity = 0.28;
-          lv.laserTube.visible = false;
-        }
-      });
-
-      // Animate InstancedMesh glowing data packets along CatmullRomCurve3 paths
-      for (let i = 0; i < packets.length; i++) {
-        const p = packets[i];
-        const lv = linkVisuals[p.linkIndex];
-        const isAttackLink = activeAttackLinks.has(lv.id);
-        const speedMult = isAttackLink ? (isWarningScenario ? 2.1 : 3.6) : 1.0;
-
-        p.t += p.speed * speedMult * dt * p.direction;
-        if (p.t > 1) p.t -= 1;
-        if (p.t < 0) p.t += 1;
-
-        lv.curve.getPoint(p.t, _scratchPos);
-        const nextT = THREE.MathUtils.clamp(p.t + 0.015 * p.direction, 0, 1);
-        lv.curve.getPoint(nextT, _scratchPos2);
-
-        const stretch = isAttackLink ? 4.4 : 2.8;
-        const thickness = isAttackLink ? 1.15 : 0.78;
-        _scratchScale.set(thickness, stretch, thickness);
-        _scratchPos2.sub(_scratchPos).normalize();
-        if (_scratchPos2.lengthSq() > 0.0001) {
-          _scratchQuat.setFromUnitVectors(_upVec, _scratchPos2);
-        } else {
-          _scratchQuat.identity();
-        }
-        _scratchMat4.compose(_scratchPos, _scratchQuat, _scratchScale);
-        packetMesh.setMatrixAt(i, _scratchMat4);
-
-        const srcNode = state.nodes.find((n) => n.id === lv.sourceId);
-        const dstNode = state.nodes.find((n) => n.id === lv.targetId);
-        if (isAttackLink) {
-          _scratchColor.copy(isWarningScenario ? STATUS_COLORS.warning : STATUS_COLORS.critical);
-        } else if (srcNode?.status === 'shielded' || dstNode?.status === 'shielded') {
-          _scratchColor.copy(STATUS_COLORS.shielded);
-        } else {
-          _scratchColor.copy(STATUS_COLORS.healthy);
-        }
-        packetMesh.setColorAt(i, _scratchColor);
       }
-      packetMesh.instanceMatrix.needsUpdate = true;
-      if (packetMesh.instanceColor) {
-        packetMesh.instanceColor.needsUpdate = true;
-      }
 
-      // Animate Mitigation Particle Bursts
+      // Animate Mitigation Particle Bursts (in active world)
       if (activeBursts.length > 0) {
         let aliveCount = 0;
         for (let i = activeBursts.length - 1; i >= 0; i--) {
@@ -818,7 +1366,6 @@ export function TopologyCanvas({
         burstMesh.count = 0;
       }
 
-      // Render frame
       if (composer && !isSoftwareGl) {
         composer.render();
       } else {
@@ -834,14 +1381,16 @@ export function TopologyCanvas({
 
     tick();
 
-    // Strict cleanup of all WebGL resources, geometries, materials, and listeners on unmount
+    // Strict cleanup of all Three.js geometries, textures, materials, sprites, and listeners on unmount
     return () => {
       disposed = true;
       window.cancelAnimationFrame(frameId);
       window.clearTimeout(frameId);
       window.removeEventListener('resize', handleResize);
       resizeObserver.disconnect();
-      controls.removeEventListener('start', cancelCameraTransition);
+      controls.removeEventListener('start', onControlStart);
+      controls.removeEventListener('end', onControlEnd);
+      renderer.domElement.removeEventListener('wheel', cancelCameraTransition);
       controls.dispose();
 
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
@@ -851,18 +1400,30 @@ export function TopologyCanvas({
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
 
+      clearDynamicGlobeArcs();
+      globeWorld.dispose();
+
       scene.traverse((obj) => {
-        if ((obj as THREE.Mesh).isMesh || (obj as THREE.Line).isLine || (obj as THREE.Points).isPoints) {
+        if (
+          (obj as THREE.Mesh).isMesh ||
+          (obj as THREE.Line).isLine ||
+          (obj as THREE.Points).isPoints ||
+          (obj as THREE.Sprite).isSprite
+        ) {
           const renderable = obj as THREE.Mesh;
           if (renderable.geometry) {
             renderable.geometry.dispose();
           }
           if (renderable.material) {
-            if (Array.isArray(renderable.material)) {
-              renderable.material.forEach((m) => m.dispose());
-            } else {
-              renderable.material.dispose();
-            }
+            const mats = Array.isArray(renderable.material)
+              ? renderable.material
+              : [renderable.material];
+            mats.forEach((m) => {
+              if ('map' in m && m.map instanceof THREE.Texture) {
+                m.map.dispose();
+              }
+              m.dispose();
+            });
           }
         }
       });
@@ -882,8 +1443,13 @@ export function TopologyCanvas({
     <div
       ref={mountRef}
       data-testid="topology-canvas"
+      data-view-mode={viewMode}
       className="fixed inset-0 w-full h-full z-0"
-      aria-label="Interactive 3D Enterprise Network Security Topology"
+      aria-label={
+        viewMode === 'global'
+          ? 'Interactive 3D Real-World Global Threat Map'
+          : 'Interactive 3D Internal Enterprise Network Topology'
+      }
     />
   );
 }

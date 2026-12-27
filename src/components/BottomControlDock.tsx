@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  ArrowUpRight,
   Camera,
   Crosshair,
   Flame,
@@ -9,16 +10,25 @@ import {
   ShieldAlert,
   TrendingUp,
 } from 'lucide-react';
+import { GLOBE_CAMERA_PRESETS } from '../data/geoData';
 import { CAMERA_PRESETS, SCENARIO_LIST } from '../data/topology';
-import type { CameraPresetId, ScenarioId } from '../types/soc';
+import type {
+  CameraPresetId,
+  GlobeCameraPresetId,
+  ScenarioId,
+  SpatialViewMode,
+} from '../types/soc';
 
 interface BottomControlDockProps {
   cinematicMode: boolean;
+  viewMode: SpatialViewMode;
   activeScenarioId: ScenarioId | null;
   cameraPreset: CameraPresetId;
+  globeCameraPreset: GlobeCameraPresetId;
   onTriggerScenario: (scenarioId: ScenarioId) => void;
   onRestoreBaseline: () => void;
   onSelectCamera: (preset: CameraPresetId) => void;
+  onSelectGlobeCamera: (preset: GlobeCameraPresetId) => void;
 }
 
 const SCENARIO_ICONS: Record<ScenarioId, typeof Flame> = {
@@ -29,112 +39,161 @@ const SCENARIO_ICONS: Record<ScenarioId, typeof Flame> = {
   'false-positive': TrendingUp,
 };
 
-const CAMERA_ORDER: CameraPresetId[] = ['overview', 'dmz', 'vault', 'focus-threat'];
+const TOPOLOGY_CAMERA_ORDER: CameraPresetId[] = ['overview', 'dmz', 'vault', 'focus-threat'];
+const GLOBE_CAMERA_ORDER: GlobeCameraPresetId[] = [
+  'global-orbit',
+  'americas',
+  'emea',
+  'apac',
+  'focus-threat',
+];
 
 export function BottomControlDock({
   cinematicMode,
+  viewMode,
   activeScenarioId,
   cameraPreset,
+  globeCameraPreset,
   onTriggerScenario,
   onRestoreBaseline,
   onSelectCamera,
+  onSelectGlobeCamera,
 }: BottomControlDockProps) {
   return (
     <div className="fixed bottom-0 left-0 right-0 z-30 pointer-events-none flex flex-col items-center">
-      {/* Main Simulation & Camera Dock (smoothly slides down in Cinematic Mode) */}
+      {/* Compact Floating Bottom Dock — Separated Threat Scenarios & Context-Aware Camera Presets */}
       <AnimatePresence>
         {!cinematicMode && (
           <motion.div
             key="bottom-dock"
-            initial={{ y: 40, opacity: 0 }}
+            data-testid="bottom-dock"
+            initial={{ y: 44, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
-            exit={{ y: 48, opacity: 0 }}
-            transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-            className="pointer-events-auto mb-2 flex w-full max-w-[1360px] flex-col gap-1.5 px-3"
+            exit={{ y: 52, opacity: 0 }}
+            transition={{ type: 'spring', stiffness: 320, damping: 30 }}
+            className="pointer-events-auto mb-2 flex w-full max-w-[1380px] flex-col lg:flex-row items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-3"
           >
-            <div className="hud-glass flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2 rounded-xl px-2.5 py-2 shadow-2xl">
-              {/* Threat Simulation Dock (5 1-click Scenarios + Restore Baseline) */}
-              <div className="flex items-center gap-1.5 overflow-x-auto lg:overflow-visible soc-scroll pb-0.5 lg:pb-0">
-                <span className="hidden 2xl:inline text-[10.5px] font-medium text-slate-400 pr-1 whitespace-nowrap shrink-0">
-                  Simulate
-                </span>
+            {/* Threat Scenarios Capsule */}
+            <div className="hud-glass flex max-w-full items-center gap-1 sm:gap-1.5 rounded-xl px-2 py-1.5 overflow-x-auto lg:overflow-visible soc-scroll">
+              {SCENARIO_LIST.map((sc) => {
+                const Icon = SCENARIO_ICONS[sc.id];
+                const isActive = activeScenarioId === sc.id;
+                const accent = sc.isFalsePositive
+                  ? isActive
+                    ? 'border-[#F59E0B]/70 bg-[#F59E0B]/18 text-[#FBBF24] shadow-[0_0_16px_rgba(245,158,11,0.22)]'
+                    : 'border-white/[0.08] bg-white/[0.025] text-slate-300 hover:border-[#F59E0B]/45 hover:text-[#FBBF24]'
+                  : isActive
+                    ? 'border-[#FF2A55]/75 bg-[#FF2A55]/20 text-[#FF6B88] shadow-[0_0_18px_rgba(255,42,85,0.25)]'
+                    : 'border-white/[0.08] bg-white/[0.025] text-slate-300 hover:border-[#FF2A55]/45 hover:text-slate-100';
 
-                {SCENARIO_LIST.map((sc) => {
-                  const Icon = SCENARIO_ICONS[sc.id];
-                  const isActive = activeScenarioId === sc.id;
-                  const accent = sc.isFalsePositive
-                    ? isActive
-                      ? 'border-[#F59E0B] bg-[#F59E0B]/20 text-[#FBBF24]'
-                      : 'border-white/10 bg-white/[0.03] text-slate-300 hover:border-[#F59E0B]/45 hover:text-[#FBBF24]'
-                    : isActive
-                      ? 'border-[#FF2A55] bg-[#FF2A55]/22 text-[#FF6B88]'
-                      : 'border-white/10 bg-white/[0.03] text-slate-300 hover:border-[#FF2A55]/45 hover:text-slate-100';
+                return (
+                  <motion.button
+                    key={sc.id}
+                    type="button"
+                    whileHover={{ y: -1 }}
+                    whileTap={{ scale: 0.97 }}
+                    onClick={() => onTriggerScenario(sc.id)}
+                    aria-pressed={isActive}
+                    title={`${sc.name} (${sc.mitreId}) · ${sc.sourceCity} (${sc.sourceAsn})`}
+                    className={`flex items-center gap-1.5 rounded-lg border px-2 sm:px-2.5 py-1.5 text-[10.5px] sm:text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${accent}`}
+                  >
+                    <Icon className="h-3.5 w-3.5 shrink-0" />
+                    <span>{sc.shortName}</span>
+                  </motion.button>
+                );
+              })}
 
-                  return (
-                    <button
-                      key={sc.id}
-                      type="button"
-                      onClick={() => onTriggerScenario(sc.id)}
-                      aria-pressed={isActive}
-                      title={`${sc.name} (${sc.mitreId})`}
-                      className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${accent}`}
-                    >
-                      <Icon className="h-3.5 w-3.5 shrink-0" />
-                      <span>{sc.shortName}</span>
-                    </button>
-                  );
-                })}
+              <motion.button
+                type="button"
+                whileHover={{ y: -1 }}
+                whileTap={{ scale: 0.97 }}
+                onClick={onRestoreBaseline}
+                title="Restore Baseline (Shortcut: R)"
+                className="flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.05] px-2 sm:px-2.5 py-1.5 text-[10.5px] sm:text-[11px] font-medium text-slate-200 hover:border-[#10B981]/50 hover:text-[#34D399] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <RotateCcw className="h-3.5 w-3.5 shrink-0" />
+                <span>Restore Baseline</span>
+              </motion.button>
+            </div>
 
-                <button
-                  type="button"
-                  onClick={onRestoreBaseline}
-                  className="flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.05] px-2.5 py-1.5 text-[11px] font-medium text-slate-200 hover:border-[#10B981]/50 hover:text-[#34D399] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <RotateCcw className="h-3.5 w-3.5 shrink-0" />
-                  <span>Restore Baseline</span>
-                </button>
-              </div>
-
-              <span className="hidden lg:block h-5 w-px bg-white/10 shrink-0" aria-hidden="true" />
-
-              {/* Smooth Camera Presets */}
-              <div className="flex items-center gap-1 overflow-x-auto lg:overflow-visible soc-scroll shrink-0">
-                <Camera className="h-3.5 w-3.5 text-slate-400 mr-0.5 hidden sm:block shrink-0" />
-                {CAMERA_ORDER.map((presetId) => {
-                  const isCurrent = cameraPreset === presetId;
-                  return (
-                    <button
-                      key={presetId}
-                      type="button"
-                      onClick={() => onSelectCamera(presetId)}
-                      aria-pressed={isCurrent}
-                      className={`flex items-center gap-1 rounded-md px-2 py-1.5 text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                        isCurrent
-                          ? 'bg-[#00F0FF]/18 text-[#00F0FF] border border-[#00F0FF]/40'
-                          : 'text-slate-400 border border-transparent hover:bg-white/[0.05] hover:text-slate-200'
-                      }`}
-                    >
-                      {presetId === 'focus-threat' && <Crosshair className="h-3 w-3 shrink-0" />}
-                      <span>{CAMERA_PRESETS[presetId].label}</span>
-                    </button>
-                  );
-                })}
-              </div>
+            {/* Context-Aware Camera Presets Capsule */}
+            <div className="hud-glass flex max-w-full items-center gap-0.5 sm:gap-1 rounded-xl px-2 py-1.5 overflow-x-auto lg:overflow-visible soc-scroll shrink-0">
+              <Camera className="h-3.5 w-3.5 text-slate-400 mx-1 hidden sm:block shrink-0" />
+              {viewMode === 'global'
+                ? GLOBE_CAMERA_ORDER.map((presetId) => {
+                    const isCurrent = globeCameraPreset === presetId;
+                    return (
+                      <motion.button
+                        key={presetId}
+                        type="button"
+                        whileHover={{ y: -1 }}
+                        whileTap={{ scale: 0.97 }}
+                        onClick={() => onSelectGlobeCamera(presetId)}
+                        aria-pressed={isCurrent}
+                        className={`relative flex items-center gap-1 rounded-lg px-2 sm:px-2.5 py-1.5 text-[10px] sm:text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                          isCurrent ? 'text-[#00F0FF]' : 'text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        {isCurrent && (
+                          <motion.span
+                            layoutId="camera-preset-active"
+                            transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                            className="absolute inset-0 -z-10 rounded-lg border border-[#00F0FF]/45 bg-[#00F0FF]/14 shadow-[0_0_16px_rgba(0,240,255,0.2)]"
+                          />
+                        )}
+                        {presetId === 'focus-threat' && <Crosshair className="h-3 w-3 shrink-0" />}
+                        <span>{GLOBE_CAMERA_PRESETS[presetId].label}</span>
+                      </motion.button>
+                    );
+                  })
+                : TOPOLOGY_CAMERA_ORDER.map((presetId) => {
+                    const isCurrent = cameraPreset === presetId;
+                    return (
+                      <motion.button
+                        key={presetId}
+                        type="button"
+                        whileHover={{ y: -1 }}
+                        whileTap={{ scale: 0.97 }}
+                        onClick={() => onSelectCamera(presetId)}
+                        aria-pressed={isCurrent}
+                        className={`relative flex items-center gap-1 rounded-lg px-2 sm:px-2.5 py-1.5 text-[10px] sm:text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                          isCurrent ? 'text-[#00F0FF]' : 'text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        {isCurrent && (
+                          <motion.span
+                            layoutId="camera-preset-active"
+                            transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                            className="absolute inset-0 -z-10 rounded-lg border border-[#00F0FF]/45 bg-[#00F0FF]/14 shadow-[0_0_16px_rgba(0,240,255,0.2)]"
+                          />
+                        )}
+                        {presetId === 'focus-threat' && <Crosshair className="h-3 w-3 shrink-0" />}
+                        <span>{CAMERA_PRESETS[presetId].label}</span>
+                      </motion.button>
+                    );
+                  })}
             </div>
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Minimalist Persistent Footer */}
-      <footer className="pointer-events-auto w-full border-t border-white/[0.07] bg-[#05070E]/75 px-4 py-1.5 text-center text-[11.5px] text-slate-400">
-        <a
-          href="https://pankajportfolioo.vercel.app/"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-1.5 text-slate-300 hover:text-[#00F0FF] transition-colors"
-        >
-          ডিজাইন অ্যান্ড ডেভেলপড বাই পঙ্কজ সিংহ
-        </a>
+      {/* Clean, Unclipped English Copyright & Hyperlinked Credit Footer */}
+      <footer
+        data-testid="soc-footer"
+        className="pointer-events-auto w-full border-t border-white/[0.08] bg-[#04070F]/88 px-4 pt-1 pb-2.5 text-center"
+      >
+        <p className="text-[11px] sm:text-xs text-slate-400 tracking-wide leading-relaxed">
+          © 2026 SentinelCore 3D • Designed &amp; Developed by{' '}
+          <a
+            href="https://pankajportfolioo.vercel.app/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="group inline-flex items-center gap-0.5 text-slate-200 font-medium hover:text-cyan-300 transition-colors underline decoration-cyan-400/35 underline-offset-4 hover:decoration-cyan-300 hover:drop-shadow-[0_0_8px_rgba(34,211,238,0.55)]"
+          >
+            <span>Pankaj Singha</span>
+            <ArrowUpRight className="h-3 w-3 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+          </a>
+        </p>
       </footer>
     </div>
   );

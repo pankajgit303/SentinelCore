@@ -51,7 +51,7 @@ async function createServer() {
         store: false,
         system_instruction:
           'You are SentinelCore 3D AI SOC Copilot, a senior enterprise security operations analyst. Be concise, authoritative, and technical. Never output markdown headings or bullet clutter; return valid JSON matching the requested schema.',
-        input: `Analyze this active simulated enterprise security incident and produce a concise 2-sentence executive summary and 1-sentence attack path recommendation.\nScenario: ${scenario.name}\nMITRE ATT&CK: ${scenario.mitreId} (${scenario.mitreTactic})\nCVSS: ${scenario.cvss}\nEntry Node: ${scenario.entryNodeId}\nAffected Nodes: ${scenario.affectedNodeIds.join(', ')}\nFalse Positive: ${scenario.isFalsePositive}\nContext: ${scenario.summary}`,
+        input: `Analyze this active simulated enterprise security incident and produce a concise 2-sentence executive summary and 1-sentence attack path recommendation.\nScenario: ${scenario.name}\nOrigin Geo & ASN: ${scenario.sourceCountryCode} · ${scenario.sourceCity} (${scenario.sourceAsn}, IP ${scenario.attackerIp})\nTarget Data Center: ${scenario.targetHubId}\nMITRE ATT&CK: ${scenario.mitreId} (${scenario.mitreTactic})\nCVSS: ${scenario.cvss}\nEntry Node: ${scenario.entryNodeId}\nAffected Nodes: ${scenario.affectedNodeIds.join(', ')}\nFalse Positive: ${scenario.isFalsePositive}\nContext: ${scenario.summary}`,
         response_format: {
           type: 'text',
           mime_type: 'application/json',
@@ -108,14 +108,13 @@ async function createServer() {
     const activeScenario = state.activeScenarioId ? ATTACK_SCENARIOS[state.activeScenarioId] : null;
     const contextSummary = [
       `Threat Level: ${state.threatLevel}`,
-      `Packets/sec: ${state.metrics.packetsPerSec}`,
-      `Active Threats: ${state.metrics.activeThreats}`,
-      `System Integrity: ${state.metrics.systemIntegrity}%`,
+      `Global Traffic: ${state.metrics.globalTrafficGbps} Gbps | Risk Index: ${state.metrics.threatRiskIndex}/100 | Blocked/min: ${state.metrics.blockedPerMin}`,
+      `Active Threats: ${state.metrics.activeThreats} | System Integrity: ${state.metrics.systemIntegrity}%`,
       activeScenario
-        ? `Active Scenario: ${activeScenario.name} (${activeScenario.mitreId}, CVSS ${activeScenario.cvss}, Affected: ${activeScenario.affectedNodeIds.join(', ')}, IOCs: ${activeScenario.iocs.map((i) => `${i.label}=${i.value}`).join('; ')}, FalsePositive=${activeScenario.isFalsePositive})`
+        ? `Active Scenario: ${activeScenario.name} (${activeScenario.mitreId}, CVSS ${activeScenario.cvss}, Origin: ${activeScenario.sourceCountryCode} ${activeScenario.sourceCity} ${activeScenario.sourceAsn}, Target Hub: ${activeScenario.targetHubId}, Affected: ${activeScenario.affectedNodeIds.join(', ')}, IOCs: ${activeScenario.iocs.map((i) => `${i.label}=${i.value}`).join('; ')}, FalsePositive=${activeScenario.isFalsePositive})`
         : 'Active Scenario: None (Nominal Baseline)',
       state.lastIncidentReport
-        ? `Last Resolved Incident: ${state.lastIncidentReport.incidentId} (${state.lastIncidentReport.scenarioName}, Action=${state.lastIncidentReport.actionTaken}, Outcome=${state.lastIncidentReport.outcome})`
+        ? `Last Resolved Incident: ${state.lastIncidentReport.incidentId} (${state.lastIncidentReport.scenarioName} from ${state.lastIncidentReport.originLocation} / ${state.lastIncidentReport.sourceAsn}, Action=${state.lastIncidentReport.actionTaken}, Outcome=${state.lastIncidentReport.outcome})`
         : '',
     ]
       .filter(Boolean)

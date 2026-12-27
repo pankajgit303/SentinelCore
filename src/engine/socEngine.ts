@@ -1,16 +1,22 @@
+import { GEO_HUB_MAP } from '../data/geoData';
 import { ATTACK_SCENARIOS, INITIAL_TOPOLOGY_NODES, PLAYBOOK_ACTIONS } from '../data/topology';
 import type {
   CopilotAnalysis,
+  DefensePosture,
   IncidentReport,
   PlaybookId,
   ScenarioId,
   SiemEvent,
   SocState,
   TelemetryMetrics,
+  TelemetrySparklines,
   TopologyNode,
 } from '../types/soc';
 
 const BASELINE_PACKETS_PER_SEC = 14820;
+const BASELINE_TRAFFIC_GBPS = 12.4;
+const BASELINE_BLOCKED_PER_MIN = 142;
+const SPARKLINE_POINTS = 18;
 
 let eventCounter = 1000;
 
@@ -28,20 +34,59 @@ export function formatUtcTime(isoString: string): string {
 }
 
 function cloneNodes(nodes: TopologyNode[]): TopologyNode[] {
-  return nodes.map((n) => ({ ...n, openPorts: [...n.openPorts], position: [...n.position] as [number, number, number] }));
+  return nodes.map((n) => ({
+    ...n,
+    openPorts: [...n.openPorts],
+    position: [...n.position] as [number, number, number],
+  }));
+}
+
+function pushSparkline(series: number[], nextVal: number): number[] {
+  const trimmed = series.length >= SPARKLINE_POINTS ? series.slice(series.length - SPARKLINE_POINTS + 1) : [...series];
+  trimmed.push(Number(nextVal.toFixed(1)));
+  return trimmed;
+}
+
+function createInitialSparklines(): TelemetrySparklines {
+  return {
+    trafficGbps: [11.6, 12.1, 11.9, 12.4, 12.8, 12.2, 12.5, 11.8, 12.3, 12.6, 12.1, 12.9, 12.4, 12.0, 12.5, 12.7, 12.2, 12.4],
+    riskIndex: [12, 14, 11, 13, 15, 12, 13, 11, 14, 12, 13, 15, 12, 11, 13, 14, 12, 13],
+    blockedPerMin: [128, 134, 141, 136, 149, 138, 144, 132, 146, 151, 139, 143, 137, 145, 148, 140, 144, 142],
+    mttdSeconds: [1.3, 1.2, 1.2, 1.1, 1.3, 1.2, 1.2, 1.1, 1.2, 1.3, 1.2, 1.1, 1.2, 1.2, 1.1, 1.2, 1.2, 1.2],
+  };
+}
+
+export function getPostureModifiers(posture: DefensePosture): {
+  riskDelta: number;
+  mttdMultiplier: number;
+  blockedMultiplier: number;
+} {
+  switch (posture) {
+    case 'lockdown':
+      return { riskDelta: -10, mttdMultiplier: 0.72, blockedMultiplier: 1.45 };
+    case 'zero-trust':
+      return { riskDelta: -5, mttdMultiplier: 0.86, blockedMultiplier: 1.2 };
+    default:
+      return { riskDelta: 0, mttdMultiplier: 1.0, blockedMultiplier: 1.0 };
+  }
 }
 
 export function computeTelemetryMetrics(
   nodes: TopologyNode[],
   activeScenarioId: ScenarioId | null,
   jitterOffset = 0,
+  prevSparklines?: TelemetrySparklines,
+  posture: DefensePosture = 'zero-trust',
 ): TelemetryMetrics {
   const scenario = activeScenarioId ? ATTACK_SCENARIOS[activeScenarioId] : null;
+  const mods = getPostureModifiers(posture);
   const criticalCount = nodes.filter((n) => n.status === 'critical').length;
   const warningCount = nodes.filter((n) => n.status === 'warning').length;
 
   const avgHealth = nodes.reduce((acc, n) => acc + n.health, 0) / nodes.length;
-  const rawIntegrity = scenario ? Math.max(42, Math.round(avgHealth - scenario.integrityPenalty * 0.35)) : Math.round(avgHealth);
+  const rawIntegrity = scenario
+    ? Math.max(42, Math.round(avgHealth - scenario.integrityPenalty * 0.35))
+    : Math.round(avgHealth);
   const systemIntegrity = Math.max(0, Math.min(100, rawIntegrity));
 
   const multiplier = scenario ? scenario.packetMultiplier : 1;
@@ -50,19 +95,54 @@ export function computeTelemetryMetrics(
     Math.round(BASELINE_PACKETS_PER_SEC * multiplier + jitterOffset),
   );
 
+  const gbpsJitter = (jitterOffset / 700) * 1.1;
+  const globalTrafficGbps = Number(
+    Math.max(4.5, BASELINE_TRAFFIC_GBPS + (scenario ? scenario.trafficSpikeGbps : 0) + gbpsJitter).toFixed(1),
+  );
+
+  const baseRisk = scenario ? scenario.riskIndexSpike : 14;
+  const riskJitter = Math.round((jitterOffset / 700) * 3);
+  const threatRiskIndex = Math.max(4, Math.min(100, baseRisk + mods.riskDelta + riskJitter));
+
+  const blockedBase = scenario
+    ? scenario.isFalsePositive
+      ? 195
+      : Math.round(BASELINE_BLOCKED_PER_MIN * (2.6 + scenario.packetMultiplier * 0.7))
+    : BASELINE_BLOCKED_PER_MIN;
+  const blockedPerMin = Math.max(
+    20,
+    Math.round(blockedBase * mods.blockedMultiplier + Math.round(jitterOffset * 0.04)),
+  );
+
   const activeThreats = scenario
     ? scenario.isFalsePositive
       ? Math.max(1, warningCount)
       : Math.max(1, criticalCount)
     : 0;
 
-  const mttdSeconds = scenario ? scenario.mttdSeconds : 1.2;
+  const mttdSeconds = Number(
+    Math.max(0.5, (scenario ? scenario.mttdSeconds : 1.2) * mods.mttdMultiplier).toFixed(1),
+  );
+
+  const baseSpark = prevSparklines ?? createInitialSparklines();
+  const sparklines: TelemetrySparklines = prevSparklines
+    ? {
+        trafficGbps: pushSparkline(baseSpark.trafficGbps, globalTrafficGbps),
+        riskIndex: pushSparkline(baseSpark.riskIndex, threatRiskIndex),
+        blockedPerMin: pushSparkline(baseSpark.blockedPerMin, blockedPerMin),
+        mttdSeconds: pushSparkline(baseSpark.mttdSeconds, mttdSeconds),
+      }
+    : baseSpark;
 
   return {
     packetsPerSec,
+    globalTrafficGbps,
+    threatRiskIndex,
+    blockedPerMin,
     activeThreats,
     systemIntegrity,
     mttdSeconds,
+    sparklines,
   };
 }
 
@@ -72,35 +152,53 @@ export function createInitialSocState(nowIso = new Date().toISOString()): SocSta
     {
       id: nextEventId(),
       timestamp: formatUtcTime(nowIso),
-      sourceIp: '10.0.0.1',
+      sourceIp: '203.0.113.10',
+      sourceCity: 'Ashburn, Virginia',
+      sourceCountryCode: 'US',
+      sourceAsn: 'AS14618',
+      sourceHubId: 'dc-us-east',
+      targetHubId: 'dc-us-east',
+      targetHubName: 'US-East (Virginia)',
       targetNodeId: 'sentinel-core',
-      targetNodeName: 'Sentinel AI Neural Core',
+      targetNodeName: 'Sentinel Core',
       severity: 'INFO',
       cvss: 0.0,
       mitreId: 'BASELINE',
-      message: 'Autonomous behavioral telemetry mesh synchronized across 9 enterprise zones',
+      message: 'Global zero-trust behavioral mesh synchronized across 5 Data Centers & 9 internal zones',
     },
     {
       id: nextEventId(),
       timestamp: formatUtcTime(nowIso),
       sourceIp: '198.51.100.24',
+      sourceCity: 'Frankfurt',
+      sourceCountryCode: 'DE',
+      sourceAsn: 'AS24940',
+      sourceHubId: 'dc-eu-central',
+      targetHubId: 'dc-eu-central',
+      targetHubName: 'EU-Central (Frankfurt)',
       targetNodeId: 'waf-balancer',
-      targetNodeName: 'WAF & Load Balancer',
+      targetNodeName: 'WAF / LB',
       severity: 'INFO',
       cvss: 0.0,
       mitreId: 'TLS-AUDIT',
-      message: 'Zero-trust mTLS certificate chain verified on DMZ ingress perimeter',
+      message: 'mTLS certificate chain & BGP RPKI signatures verified across EMEA edge ingress',
     },
     {
       id: nextEventId(),
       timestamp: formatUtcTime(nowIso),
       sourceIp: '10.10.99.5',
+      sourceCity: 'Singapore',
+      sourceCountryCode: 'SG',
+      sourceAsn: 'AS13335',
+      sourceHubId: 'dc-ap-southeast',
+      targetHubId: 'dc-ap-southeast',
+      targetHubName: 'AP-Southeast (Singapore)',
       targetNodeId: 'core-db',
-      targetNodeName: 'Encrypted Core Database',
+      targetNodeName: 'Core DB',
       severity: 'INFO',
       cvss: 0.0,
       mitreId: 'DLP-OK',
-      message: 'AES-256-GCM vault integrity check passed (0 unauthorized egress sockets)',
+      message: 'AES-256-GCM vault integrity check passed (0 unauthorized outbound egress sockets)',
     },
   ];
 
@@ -109,8 +207,10 @@ export function createInitialSocState(nowIso = new Date().toISOString()): SocSta
     activeScenarioId: null,
     mitigatedScenarioId: null,
     attackStartedAtMs: null,
+    killChainStep: 0,
     mitigationEventNonce: 0,
     mitigationTargetIds: [],
+    mitigationHubId: null,
     nodes,
     attackLinkIds: [],
     severedLinkIds: [],
@@ -125,9 +225,11 @@ export function triggerScenario(
   scenarioId: ScenarioId,
   nowIso = new Date().toISOString(),
   nowMs = Date.now(),
+  posture: DefensePosture = 'zero-trust',
 ): SocState {
   const scenario = ATTACK_SCENARIOS[scenarioId];
   const affectedSet = new Set(scenario.affectedNodeIds);
+  const targetHub = GEO_HUB_MAP[scenario.targetHubId];
 
   const updatedNodes = cloneNodes(INITIAL_TOPOLOGY_NODES).map((node) => {
     if (!affectedSet.has(node.id)) {
@@ -164,6 +266,12 @@ export function triggerScenario(
       id: nextEventId(),
       timestamp: formatUtcTime(nowIso),
       sourceIp: tpl.sourceIp,
+      sourceCity: tpl.sourceCity,
+      sourceCountryCode: tpl.sourceCountryCode,
+      sourceAsn: tpl.sourceAsn,
+      sourceHubId: tpl.sourceHubId,
+      targetHubId: scenario.targetHubId,
+      targetHubName: targetHub?.name ?? scenario.targetHubId,
       targetNodeId: targetId,
       targetNodeName: targetNode?.shortName ?? targetId,
       severity: tpl.severity,
@@ -181,11 +289,13 @@ export function triggerScenario(
     activeScenarioId: scenarioId,
     mitigatedScenarioId: null,
     attackStartedAtMs: nowMs,
+    killChainStep: scenario.killChainStage,
+    mitigationHubId: null,
     nodes: updatedNodes,
     attackLinkIds: [...scenario.attackLinkIds],
     severedLinkIds: [],
     siemEvents,
-    metrics: computeTelemetryMetrics(updatedNodes, scenarioId, 0),
+    metrics: computeTelemetryMetrics(updatedNodes, scenarioId, 0, state.metrics.sparklines, posture),
   };
 }
 
@@ -194,6 +304,7 @@ export function executePlaybook(
   playbookId: PlaybookId,
   nowIso = new Date().toISOString(),
   nowMs = Date.now(),
+  posture: DefensePosture = 'zero-trust',
 ): SocState {
   if (!state.activeScenarioId) {
     return state;
@@ -202,23 +313,30 @@ export function executePlaybook(
   const scenario = ATTACK_SCENARIOS[state.activeScenarioId];
   const playbook = PLAYBOOK_ACTIONS.find((p) => p.id === playbookId);
   const affectedSet = new Set(scenario.affectedNodeIds);
+  const targetHub = GEO_HUB_MAP[scenario.targetHubId];
 
   const isFalsePositiveDismissed = scenario.isFalsePositive && playbookId === 'dismiss-false-positive';
   const isIncorrectBlockOnBenign = scenario.isFalsePositive && playbookId !== 'dismiss-false-positive';
   const isWrongDismissOnRealThreat = !scenario.isFalsePositive && playbookId === 'dismiss-false-positive';
 
-  // If analyst mistakenly dismisses a REAL critical attack, warn in SIEM and keep threat active!
+  // Block false-positive dismissal on verified malicious threats
   if (isWrongDismissOnRealThreat) {
     const warningLog: SiemEvent = {
       id: nextEventId(),
       timestamp: formatUtcTime(nowIso),
-      sourceIp: '10.0.0.1',
+      sourceIp: scenario.attackerIp,
+      sourceCity: scenario.sourceCity,
+      sourceCountryCode: scenario.sourceCountryCode,
+      sourceAsn: scenario.sourceAsn,
+      sourceHubId: scenario.originHubId,
+      targetHubId: scenario.targetHubId,
+      targetHubName: targetHub?.name ?? scenario.targetHubId,
       targetNodeId: scenario.entryNodeId,
       targetNodeName: 'Sentinel Core',
       severity: 'CRITICAL',
       cvss: scenario.cvss,
       mitreId: scenario.mitreId,
-      message: `Override blocked: active malicious IOCs confirmed for ${scenario.name}. Execute containment playbook instead.`,
+      message: `Override blocked: verified malicious IOCs from ${scenario.sourceAsn} remain active. Execute containment playbook instead.`,
     };
     return {
       ...state,
@@ -265,15 +383,21 @@ export function executePlaybook(
       : 'MITIGATED';
 
   const analystAssessment = isFalsePositiveDismissed
-    ? 'Correct analyst decision: verified signed CDN traffic surge was whitelisted without interrupting production.'
+    ? `Correct analyst decision: signed CDN traffic surge from ${scenario.sourceCity} (${scenario.sourceAsn}) whitelisted without interrupting production.`
     : isIncorrectBlockOnBenign
-      ? `Caution: ${playbook?.label ?? playbookId} was applied to a benign traffic surge. Production traffic was briefly throttled; consider whitelisting signed CDN bursts next time.`
-      : `Containment succeeded via ${playbook?.label ?? playbookId}. Zero-trust shield severed ${scenario.attackLinkIds.length} malicious vector(s) and restored baseline integrity.`;
+      ? `Caution: ${playbook?.label ?? playbookId} was applied to a benign surge from ${scenario.sourceAsn}. Production traffic briefly throttled.`
+      : `Containment succeeded via ${playbook?.label ?? playbookId}. Blocked ${scenario.sourceAsn} (${scenario.sourceCity}) and shielded ${targetHub?.name ?? 'target hub'} across ${scenario.attackLinkIds.length} internal vectors.`;
 
   const mitigationLog: SiemEvent = {
     id: nextEventId(),
     timestamp: formatUtcTime(nowIso),
-    sourceIp: '10.0.0.1',
+    sourceIp: scenario.attackerIp,
+    sourceCity: scenario.sourceCity,
+    sourceCountryCode: scenario.sourceCountryCode,
+    sourceAsn: scenario.sourceAsn,
+    sourceHubId: scenario.originHubId,
+    targetHubId: scenario.targetHubId,
+    targetHubName: targetHub?.name ?? scenario.targetHubId,
     targetNodeId: scenario.entryNodeId,
     targetNodeName: updatedNodes.find((n) => n.id === scenario.entryNodeId)?.shortName ?? 'Sentinel Core',
     severity: isIncorrectBlockOnBenign ? 'WARN' : 'INFO',
@@ -285,7 +409,7 @@ export function executePlaybook(
   const siemEvents = [mitigationLog, ...state.siemEvents].slice(0, 60);
   const elapsedSec = state.attackStartedAtMs
     ? Math.max(2, Math.round((nowMs - state.attackStartedAtMs) / 1000))
-    : 8;
+    : 6;
 
   const report: IncidentReport = {
     incidentId: `INC-${String(nowMs).slice(-6)}`,
@@ -294,6 +418,9 @@ export function executePlaybook(
     mitreId: scenario.mitreId,
     cvss: scenario.cvss,
     severity: scenario.severity,
+    originLocation: `${scenario.sourceCountryCode} · ${scenario.sourceCity}`,
+    sourceAsn: scenario.sourceAsn,
+    targetDataCenter: targetHub?.name ?? scenario.targetHubId,
     actionTaken: playbook?.label ?? playbookId,
     outcome,
     analystAssessment,
@@ -313,29 +440,41 @@ export function executePlaybook(
     activeScenarioId: null,
     mitigatedScenarioId: scenario.id,
     attackStartedAtMs: null,
+    killChainStep: 5,
     mitigationEventNonce: state.mitigationEventNonce + 1,
     mitigationTargetIds: [...scenario.affectedNodeIds],
+    mitigationHubId: scenario.targetHubId,
     nodes: updatedNodes,
     attackLinkIds: [],
     severedLinkIds: [...scenario.attackLinkIds],
     siemEvents,
-    metrics: computeTelemetryMetrics(updatedNodes, null, 0),
+    metrics: computeTelemetryMetrics(updatedNodes, null, 0, state.metrics.sparklines, posture),
     lastIncidentReport: report,
   };
 }
 
-export function restoreBaseline(state: SocState, nowIso = new Date().toISOString()): SocState {
+export function restoreBaseline(
+  state: SocState,
+  nowIso = new Date().toISOString(),
+  posture: DefensePosture = 'zero-trust',
+): SocState {
   const nodes = cloneNodes(INITIAL_TOPOLOGY_NODES);
   const resetLog: SiemEvent = {
     id: nextEventId(),
     timestamp: formatUtcTime(nowIso),
     sourceIp: '10.0.0.1',
+    sourceCity: 'Global Mesh',
+    sourceCountryCode: 'US',
+    sourceAsn: 'AS14618',
+    sourceHubId: 'dc-us-east',
+    targetHubId: 'dc-us-east',
+    targetHubName: 'All Data Centers',
     targetNodeId: 'sentinel-core',
     targetNodeName: 'Sentinel Core',
     severity: 'INFO',
     cvss: 0.0,
     mitreId: 'BASELINE',
-    message: 'Enterprise topology restored to nominal zero-trust baseline across all 9 nodes',
+    message: 'Global Data Centers and internal topology restored to nominal zero-trust baseline',
   };
 
   return {
@@ -344,45 +483,72 @@ export function restoreBaseline(state: SocState, nowIso = new Date().toISOString
     activeScenarioId: null,
     mitigatedScenarioId: null,
     attackStartedAtMs: null,
+    killChainStep: 0,
     mitigationTargetIds: [],
+    mitigationHubId: null,
     nodes,
     attackLinkIds: [],
     severedLinkIds: [],
     siemEvents: [resetLog, ...state.siemEvents].slice(0, 60),
-    metrics: computeTelemetryMetrics(nodes, null, 0),
+    metrics: computeTelemetryMetrics(nodes, null, 0, state.metrics.sparklines, posture),
   };
 }
 
 const AMBIENT_LOG_ROTATION = [
   {
     nodeId: 'waf-balancer',
-    ip: '198.51.100.24',
+    ip: '185.44.78.22',
+    city: 'London',
+    cc: 'GB',
+    asn: 'AS5089',
+    srcHub: 'org-london',
+    tgtHub: 'dc-eu-central',
     mitre: 'TLS-1.3',
-    msg: 'mTLS handshake verified · 0 anomalous HTTP/3 frames dropped',
+    msg: 'mTLS handshake verified on EU-Central edge · 0 anomalous HTTP/3 frames dropped',
   },
   {
     nodeId: 'iam-vault',
-    ip: '10.10.2.15',
+    ip: '211.234.119.65',
+    city: 'Seoul',
+    cc: 'KR',
+    asn: 'AS4766',
+    srcHub: 'org-seoul',
+    tgtHub: 'dc-ap-northeast',
     mitre: 'IAM-OK',
-    msg: 'HSM key rotation heartbeat confirmed · 318 active SSO sessions valid',
+    msg: 'HSM key rotation heartbeat confirmed in AP-Northeast · 318 active SSO sessions valid',
   },
   {
     nodeId: 'k8s-workers',
-    ip: '10.20.8.40',
+    ip: '203.2.218.54',
+    city: 'Sydney',
+    cc: 'AU',
+    asn: 'AS1221',
+    srcHub: 'org-sydney',
+    tgtHub: 'dc-ap-southeast',
     mitre: 'EBPF-OK',
-    msg: 'Kernel eBPF syscall sensor scan clean across 64 production pods',
+    msg: 'Kernel eBPF syscall sensor scan clean across 64 production pods in Singapore',
   },
   {
     nodeId: 'core-db',
-    ip: '10.10.99.5',
+    ip: '177.71.142.89',
+    city: 'São Paulo',
+    cc: 'BR',
+    asn: 'AS28573',
+    srcHub: 'org-sao-paulo',
+    tgtHub: 'dc-us-east',
     mitre: 'AES-GCM',
-    msg: 'Encrypted WAL replication synced · zero anomalous egress queries',
+    msg: 'Encrypted WAL replication synced across US-East · zero anomalous egress queries',
   },
   {
     nodeId: 'endpoint-fleet',
-    ip: '10.40.12.44',
+    ip: '196.25.188.34',
+    city: 'Johannesburg',
+    cc: 'ZA',
+    asn: 'AS37457',
+    srcHub: 'org-johannesburg',
+    tgtHub: 'dc-ap-south',
     mitre: 'EDR-OK',
-    msg: 'Fleet posture telemetry nominal · 528 endpoints compliant',
+    msg: 'Fleet posture telemetry nominal in AP-South · 528 managed endpoints compliant',
   },
 ];
 
@@ -390,18 +556,27 @@ export function generateLiveSiemTick(
   state: SocState,
   nowIso = new Date().toISOString(),
   tickIndex = 0,
+  posture: DefensePosture = 'zero-trust',
 ): SocState {
   const scenario = state.activeScenarioId ? ATTACK_SCENARIOS[state.activeScenarioId] : null;
   let newEvent: SiemEvent;
+  let nextKillChainStep = state.killChainStep;
 
   if (scenario) {
     const tpl = scenario.siemTemplates[tickIndex % scenario.siemTemplates.length];
     const targetId = scenario.affectedNodeIds[tickIndex % scenario.affectedNodeIds.length];
     const targetNode = state.nodes.find((n) => n.id === targetId);
+    const targetHub = GEO_HUB_MAP[scenario.targetHubId];
     newEvent = {
       id: nextEventId(),
       timestamp: formatUtcTime(nowIso),
       sourceIp: tpl.sourceIp,
+      sourceCity: tpl.sourceCity,
+      sourceCountryCode: tpl.sourceCountryCode,
+      sourceAsn: tpl.sourceAsn,
+      sourceHubId: tpl.sourceHubId,
+      targetHubId: scenario.targetHubId,
+      targetHubName: targetHub?.name ?? scenario.targetHubId,
       targetNodeId: targetId,
       targetNodeName: targetNode?.shortName ?? targetId,
       severity: tpl.severity,
@@ -409,13 +584,25 @@ export function generateLiveSiemTick(
       mitreId: tpl.mitreId,
       message: tpl.message,
     };
+
+    // Advance cyber kill-chain dynamically while an unmitigated real threat persists
+    if (!scenario.isFalsePositive && nextKillChainStep > 0 && nextKillChainStep < 4) {
+      nextKillChainStep = Math.min(4, nextKillChainStep + 1);
+    }
   } else {
     const ambient = AMBIENT_LOG_ROTATION[tickIndex % AMBIENT_LOG_ROTATION.length];
     const targetNode = state.nodes.find((n) => n.id === ambient.nodeId);
+    const targetHub = GEO_HUB_MAP[ambient.tgtHub];
     newEvent = {
       id: nextEventId(),
       timestamp: formatUtcTime(nowIso),
       sourceIp: ambient.ip,
+      sourceCity: ambient.city,
+      sourceCountryCode: ambient.cc,
+      sourceAsn: ambient.asn,
+      sourceHubId: ambient.srcHub,
+      targetHubId: ambient.tgtHub,
+      targetHubName: targetHub?.name ?? ambient.tgtHub,
       targetNodeId: ambient.nodeId,
       targetNodeName: targetNode?.shortName ?? ambient.nodeId,
       severity: 'INFO',
@@ -428,13 +615,21 @@ export function generateLiveSiemTick(
   const jitter = ((tickIndex * 7919) % 1400) - 700;
   return {
     ...state,
+    killChainStep: nextKillChainStep,
     siemEvents: [newEvent, ...state.siemEvents].slice(0, 60),
-    metrics: computeTelemetryMetrics(state.nodes, state.activeScenarioId, jitter),
+    metrics: computeTelemetryMetrics(
+      state.nodes,
+      state.activeScenarioId,
+      jitter,
+      state.metrics.sparklines,
+      posture,
+    ),
   };
 }
 
 export function buildLocalThreatAnalysis(scenarioId: ScenarioId): CopilotAnalysis {
   const scenario = ATTACK_SCENARIOS[scenarioId];
+  const targetHub = GEO_HUB_MAP[scenario.targetHubId];
   const nodeNames = scenario.affectedNodeIds
     .map((id) => INITIAL_TOPOLOGY_NODES.find((n) => n.id === id)?.name ?? id)
     .join(' -> ');
@@ -442,9 +637,11 @@ export function buildLocalThreatAnalysis(scenarioId: ScenarioId): CopilotAnalysi
   return {
     headline: `${scenario.name} (${scenario.mitreId})`,
     executiveSummary: scenario.executiveAnalysis,
-    attackPathNarrative: `Vector path: ${nodeNames}. ${scenario.remediationNotes}`,
+    attackPathNarrative: `Geo Vector: ${scenario.sourceCountryCode} · ${scenario.sourceCity} (${scenario.sourceAsn}) -> ${targetHub?.name ?? scenario.targetHubId} -> ${nodeNames}. ${scenario.remediationNotes}`,
     confidence: scenario.isFalsePositive ? 94 : 98,
     engine: 'sentinel-local-engine',
+    originLabel: `${scenario.sourceCountryCode} · ${scenario.sourceCity} (${scenario.sourceAsn})`,
+    targetDataCenter: targetHub?.name ?? scenario.targetHubId,
     iocs: [...scenario.iocs],
     recommendedPlaybook: scenario.recommendedPlaybook,
   };
@@ -455,6 +652,7 @@ export function buildLocalCopilotReply(question: string, state: SocState): strin
   const scenario = state.activeScenarioId ? ATTACK_SCENARIOS[state.activeScenarioId] : null;
 
   if (scenario) {
+    const targetHub = GEO_HUB_MAP[scenario.targetHubId];
     const affectedNames = scenario.affectedNodeIds
       .map((id) => INITIAL_TOPOLOGY_NODES.find((n) => n.id === id)?.name ?? id)
       .join(', ');
@@ -462,28 +660,32 @@ export function buildLocalCopilotReply(question: string, state: SocState): strin
       PLAYBOOK_ACTIONS.find((p) => p.id === scenario.recommendedPlaybook)?.label ??
       scenario.recommendedPlaybook;
 
-    if (q.includes('ioc') || q.includes('ip') || q.includes('hash') || q.includes('port')) {
+    if (q.includes('ioc') || q.includes('ip') || q.includes('hash') || q.includes('port') || q.includes('asn')) {
       const iocSummary = scenario.iocs.map((i) => `${i.label}: ${i.value}`).join(' | ');
       return `Extracted IOCs for ${scenario.name} (${scenario.mitreId}): ${iocSummary}.`;
     }
 
+    if (q.includes('where') || q.includes('geo') || q.includes('origin') || q.includes('city') || q.includes('country')) {
+      return `Primary threat vector originates from ${scenario.sourceCity}, ${scenario.sourceCountryCode} (${scenario.sourceAsn}, IP ${scenario.attackerIp}) targeting ${targetHub?.name ?? scenario.targetHubId}.`;
+    }
+
     if (q.includes('path') || q.includes('lateral') || q.includes('node') || q.includes('impact')) {
-      return `Active threat vector entered at ${INITIAL_TOPOLOGY_NODES.find((n) => n.id === scenario.entryNodeId)?.name} and spans [${affectedNames}]. Current system integrity is ${state.metrics.systemIntegrity}% at ${state.metrics.packetsPerSec.toLocaleString()} pkt/s.`;
+      return `Attack from ${scenario.sourceCity} (${scenario.sourceAsn}) entered ${targetHub?.name ?? scenario.targetHubId} at ${INITIAL_TOPOLOGY_NODES.find((n) => n.id === scenario.entryNodeId)?.name} and spans [${affectedNames}]. Global traffic is ${state.metrics.globalTrafficGbps} Gbps with Risk Index ${state.metrics.threatRiskIndex}/100.`;
     }
 
     if (q.includes('mitigat') || q.includes('fix') || q.includes('playbook') || q.includes('what should')) {
       return `Recommended playbook: "${recommendedLabel}". ${scenario.remediationNotes}`;
     }
 
-    return `${scenario.name} (${scenario.mitreId}, CVSS ${scenario.cvss.toFixed(1)}) is currently active across ${affectedNames}. ${scenario.remediationNotes} Recommended action: ${recommendedLabel}.`;
+    return `${scenario.name} (${scenario.mitreId}, CVSS ${scenario.cvss.toFixed(1)}) from ${scenario.sourceCity} (${scenario.sourceAsn}) is targeting ${targetHub?.name ?? scenario.targetHubId}. ${scenario.remediationNotes} Recommended action: ${recommendedLabel}.`;
   }
 
   if (state.lastIncidentReport && (q.includes('report') || q.includes('last') || q.includes('mitigat'))) {
     const r = state.lastIncidentReport;
-    return `Last resolved incident ${r.incidentId} (${r.scenarioName}, ${r.mitreId}) was resolved via "${r.actionTaken}" in ${r.mttrSeconds}s (MTTD ${r.mttdSeconds}s). You can export the full summary as Markdown or JSON from the Copilot panel.`;
+    return `Last resolved incident ${r.incidentId} (${r.scenarioName} from ${r.originLocation} / ${r.sourceAsn}) was contained via "${r.actionTaken}" in ${r.mttrSeconds}s (MTTD ${r.mttdSeconds}s). Export the full Executive SOC report as .MD or .JSON from the Copilot panel.`;
   }
 
-  return `Topology posture is NOMINAL across all ${state.nodes.length} monitored nodes (System Integrity ${state.metrics.systemIntegrity}%, throughput ${state.metrics.packetsPerSec.toLocaleString()} pkt/s). Trigger any scenario from the Threat Simulation Dock below to run live 3D attack telemetry and automated playbook analysis.`;
+  return `Global posture is NOMINAL across 5 protected Data Centers and ${state.nodes.length} internal nodes (Global Traffic ${state.metrics.globalTrafficGbps} Gbps, Threat Risk Index ${state.metrics.threatRiskIndex}/100, ${state.metrics.blockedPerMin} blocked/min). Click any Data Center hub to inspect internal topology or trigger a simulation below.`;
 }
 
 export function formatIncidentReportMarkdown(report: IncidentReport): string {
@@ -492,18 +694,20 @@ export function formatIncidentReportMarkdown(report: IncidentReport): string {
   const logLines = report.recentLogs
     .map(
       (log) =>
-        `- \`[${log.timestamp}]\` **${log.severity}** (${log.mitreId} · CVSS ${log.cvss.toFixed(1)}) \`${log.sourceIp}\` -> ${log.targetNodeName}: ${log.message}`,
+        `- \`[${log.timestamp}]\` **${log.severity}** (${log.mitreId} · CVSS ${log.cvss.toFixed(1)}) \`${log.sourceCountryCode} · ${log.sourceCity} (${log.sourceAsn})\` \`${log.sourceIp}\` -> ${log.targetHubName} / ${log.targetNodeName}: ${log.message}`,
     )
     .join('\n');
 
   return [
-    `# SentinelCore 3D — Incident Response Report`,
+    `# SentinelCore 3D — Executive SOC Incident Report`,
     ``,
     `| Field | Value |`,
     `| :--- | :--- |`,
     `| **Incident ID** | \`${report.incidentId}\` |`,
     `| **Generated (UTC)** | ${report.generatedAt} |`,
     `| **Scenario** | ${report.scenarioName} |`,
+    `| **Origin Location & ASN** | ${report.originLocation} (\`${report.sourceAsn}\`) |`,
+    `| **Targeted Data Center** | ${report.targetDataCenter} |`,
     `| **MITRE ATT&CK** | \`${report.mitreId}\` |`,
     `| **CVSS v3.1 Score** | ${report.cvss.toFixed(1)} |`,
     `| **Outcome** | ${report.outcome} |`,
@@ -516,13 +720,13 @@ export function formatIncidentReportMarkdown(report: IncidentReport): string {
     `## Analyst Assessment`,
     report.analystAssessment,
     ``,
-    `## Affected Network Assets`,
+    `## Affected Internal Network Assets`,
     nodeLines,
     ``,
     `## Extracted Indicators of Compromise (IOCs)`,
     iocLines,
     ``,
-    `## Correlated SIEM Telemetry Excerpt`,
+    `## Correlated Geo & SIEM Telemetry Excerpt`,
     logLines,
     ``,
   ].join('\n');

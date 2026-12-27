@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { TopologyNode } from '../types/soc';
+import { createMicroLabelSprite } from './labelSprite';
 import { createShieldDomeMaterial, createWarningDomeMaterial } from './shaders';
 
 export interface NodeRig {
@@ -7,6 +8,7 @@ export interface NodeRig {
   root: THREE.Group;
   bodyGroup: THREE.Group;
   hitProxy: THREE.Mesh;
+  labelSprite: THREE.Sprite;
   emissiveMaterials: THREE.MeshStandardMaterial[];
   wireframeMaterials: THREE.MeshBasicMaterial[];
   orbitRings: THREE.Object3D[];
@@ -76,31 +78,45 @@ export function buildProceduralNodeRig(node: TopologyNode, index: number): NodeR
 
   const darkMetal = createChassisMat('#111A30', 0.32, 0.86);
   const matteSlate = createChassisMat('#18223A', 0.68, 0.45);
-  const coreGlow = createAccentEmissiveMat('#00F0FF', node.kind === 'neural-core' ? 2.1 : 1.5);
-  const wireMat = createWireMat('#00F0FF', 0.42);
+  // Controlled emissive intensity so UnrealBloomPass (threshold 0.72) preserves crisp geometry & wireframe lines
+  const coreGlow = createAccentEmissiveMat('#00F0FF', node.kind === 'neural-core' ? 0.95 : 1.15);
+  const wireMat = createWireMat('#00F0FF', node.kind === 'neural-core' ? 0.68 : 0.45);
   emissiveMaterials.push(coreGlow);
   wireframeMaterials.push(wireMat);
 
   if (node.kind === 'neural-core') {
-    // 1. Multi-layered counter-rotating glowing geodesic icosahedron + orbital gyro rings
-    const innerCore = new THREE.Mesh(new THREE.IcosahedronGeometry(1.15, 1), coreGlow);
+    // 1. Crisp multi-layered counter-rotating geodesic icosahedron (dark faceted obsidian core + sharp wireframe)
+    const neuralFacetMat = new THREE.MeshStandardMaterial({
+      color: '#0A2540',
+      emissive: '#00C8E6',
+      emissiveIntensity: 0.48,
+      roughness: 0.28,
+      metalness: 0.72,
+      flatShading: true,
+    });
+    emissiveMaterials.push(neuralFacetMat);
+
+    const innerCore = new THREE.Mesh(new THREE.IcosahedronGeometry(1.12, 1), neuralFacetMat);
     bodyGroup.add(innerCore);
     spinCore = innerCore;
 
-    const midCage = new THREE.Mesh(new THREE.IcosahedronGeometry(1.55, 1), wireMat);
+    const innerWire = new THREE.Mesh(new THREE.IcosahedronGeometry(1.15, 1), wireMat);
+    innerCore.add(innerWire);
+
+    const midCage = new THREE.Mesh(new THREE.IcosahedronGeometry(1.58, 1), wireMat);
     bodyGroup.add(midCage);
     outerCage = midCage;
 
-    const hexCrown = new THREE.Mesh(new THREE.OctahedronGeometry(1.82, 0), createWireMat('#38BDF8', 0.22));
+    const hexCrown = new THREE.Mesh(new THREE.OctahedronGeometry(1.88, 0), createWireMat('#38BDF8', 0.32));
     wireframeMaterials.push(hexCrown.material as THREE.MeshBasicMaterial);
     bodyGroup.add(hexCrown);
     orbitRings.push(hexCrown);
 
     // 3 inclined orbital gyroscopic rings
     const ringConfigs: Array<[number, number, number, number]> = [
-      [2.25, 0.04, 0.35, 0.15],
-      [2.65, 0.032, -0.55, 0.45],
-      [3.05, 0.025, 1.12, -0.35],
+      [2.25, 0.036, 0.35, 0.15],
+      [2.65, 0.028, -0.55, 0.45],
+      [3.05, 0.022, 1.12, -0.35],
     ];
     ringConfigs.forEach(([radius, tube, rx, rz]) => {
       const rMesh = new THREE.Mesh(new THREE.TorusGeometry(radius, tube, 12, 64), coreGlow);
@@ -427,14 +443,25 @@ export function buildProceduralNodeRig(node: TopologyNode, index: number): NodeR
     new THREE.SphereGeometry(hitRadius, 12, 12),
     new THREE.MeshBasicMaterial({ visible: false }),
   );
-  hitProxy.userData = { nodeId: node.id };
+  hitProxy.userData = { kind: 'topology', nodeId: node.id };
   bodyGroup.add(hitProxy);
+
+  // Floating 3D micro-label above node (toggleable via SecOps Admin Policy)
+  const labelSprite = createMicroLabelSprite(
+    node.shortName,
+    node.ip,
+    node.kind === 'neural-core' ? '#00F0FF' : '#38BDF8',
+    node.kind === 'neural-core' ? 3.5 : 2.9,
+  );
+  labelSprite.position.set(0, node.kind === 'neural-core' ? 3.7 : 2.35, 0);
+  bodyGroup.add(labelSprite);
 
   return {
     id: node.id,
     root,
     bodyGroup,
     hitProxy,
+    labelSprite,
     emissiveMaterials,
     wireframeMaterials,
     orbitRings,

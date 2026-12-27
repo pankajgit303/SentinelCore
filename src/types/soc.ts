@@ -1,3 +1,24 @@
+export type SpatialViewMode = 'global' | 'topology';
+
+export type DefensePosture = 'standard' | 'zero-trust' | 'lockdown';
+
+export type KillChainPhaseId =
+  | 'recon'
+  | 'initial-access'
+  | 'execution-lateral'
+  | 'exfiltration'
+  | 'contained';
+
+export interface AdminPolicySettings {
+  autonomousMitigation: boolean;
+  defensePosture: DefensePosture;
+  autoRotateGlobe: boolean;
+  show3dLabels: boolean;
+  showRadarSweep: boolean;
+  packetDensity: number; // 0.4 to 1.8
+  demoAutopilot: boolean;
+}
+
 export type NodeLayer = 'core' | 'dmz' | 'internal';
 
 export type NodeStatus = 'healthy' | 'warning' | 'critical' | 'shielded' | 'isolated';
@@ -40,6 +61,30 @@ export interface TopologyLink {
   baseBandwidthMbps: number;
 }
 
+export type GeoHubType = 'datacenter' | 'origin';
+
+export interface GeoHub {
+  id: string;
+  name: string;
+  shortName: string;
+  city: string;
+  countryCode: string;
+  region: 'Americas' | 'EMEA' | 'APAC';
+  lat: number;
+  lon: number;
+  type: GeoHubType;
+  ip: string;
+  asn: string;
+  mappedNodeId?: string;
+}
+
+export interface GeoArcDefinition {
+  id: string;
+  sourceHubId: string;
+  targetHubId: string;
+  protocol: string;
+}
+
 export type ScenarioId =
   | 'ddos'
   | 'credential-stuffing'
@@ -50,6 +95,7 @@ export type ScenarioId =
 export type ThreatLevel = 'NOMINAL' | 'ELEVATED' | 'CRITICAL BREACH';
 
 export type PlaybookId =
+  | 'geo-block-asn'
   | 'isolate-host'
   | 'deploy-shield'
   | 'revoke-iam'
@@ -65,7 +111,7 @@ export interface PlaybookAction {
 export interface ThreatIoc {
   label: string;
   value: string;
-  category: 'ip' | 'hash' | 'port' | 'mitre' | 'vector';
+  category: 'ip' | 'hash' | 'port' | 'mitre' | 'vector' | 'asn';
 }
 
 export interface AttackScenario {
@@ -79,6 +125,13 @@ export interface AttackScenario {
   entryNodeId: string;
   affectedNodeIds: string[];
   attackLinkIds: string[];
+  originHubId: string;
+  secondaryOriginHubIds: string[];
+  targetHubId: string;
+  sourceCity: string;
+  sourceCountryCode: string;
+  sourceAsn: string;
+  killChainStage: 1 | 2 | 3 | 4;
   attackerIp: string;
   targetPort: number;
   sha256: string;
@@ -89,10 +142,16 @@ export interface AttackScenario {
   remediationNotes: string;
   iocs: ThreatIoc[];
   packetMultiplier: number;
+  trafficSpikeGbps: number;
+  riskIndexSpike: number;
   integrityPenalty: number;
   mttdSeconds: number;
   siemTemplates: Array<{
     sourceIp: string;
+    sourceCity: string;
+    sourceCountryCode: string;
+    sourceAsn: string;
+    sourceHubId: string;
     severity: 'INFO' | 'WARN' | 'HIGH' | 'CRITICAL';
     cvss: number;
     mitreId: string;
@@ -104,6 +163,12 @@ export interface SiemEvent {
   id: string;
   timestamp: string;
   sourceIp: string;
+  sourceCity: string;
+  sourceCountryCode: string;
+  sourceAsn: string;
+  sourceHubId: string;
+  targetHubId: string;
+  targetHubName: string;
   targetNodeId: string;
   targetNodeName: string;
   severity: 'INFO' | 'WARN' | 'HIGH' | 'CRITICAL';
@@ -118,6 +183,8 @@ export interface CopilotAnalysis {
   attackPathNarrative: string;
   confidence: number;
   engine: 'gemini-2.5-flash' | 'sentinel-local-engine';
+  originLabel: string;
+  targetDataCenter: string;
   iocs: ThreatIoc[];
   recommendedPlaybook: PlaybookId;
 }
@@ -137,6 +204,9 @@ export interface IncidentReport {
   mitreId: string;
   cvss: number;
   severity: 'warning' | 'critical';
+  originLocation: string;
+  sourceAsn: string;
+  targetDataCenter: string;
   actionTaken: string;
   outcome: 'MITIGATED' | 'DISMISSED_FALSE_POSITIVE' | 'INCORRECT_CONTAINMENT';
   analystAssessment: string;
@@ -148,22 +218,37 @@ export interface IncidentReport {
   recentLogs: SiemEvent[];
 }
 
+export interface TelemetrySparklines {
+  trafficGbps: number[];
+  riskIndex: number[];
+  blockedPerMin: number[];
+  mttdSeconds: number[];
+}
+
 export interface TelemetryMetrics {
   packetsPerSec: number;
+  globalTrafficGbps: number;
+  threatRiskIndex: number; // 0-100
+  blockedPerMin: number;
   activeThreats: number;
   systemIntegrity: number;
   mttdSeconds: number;
+  sparklines: TelemetrySparklines;
 }
 
 export type CameraPresetId = 'overview' | 'dmz' | 'vault' | 'focus-threat';
+
+export type GlobeCameraPresetId = 'global-orbit' | 'americas' | 'emea' | 'apac' | 'focus-threat';
 
 export interface SocState {
   threatLevel: ThreatLevel;
   activeScenarioId: ScenarioId | null;
   mitigatedScenarioId: ScenarioId | null;
   attackStartedAtMs: number | null;
+  killChainStep: number; // 0 = idle, 1..4 = active phases, 5 = contained
   mitigationEventNonce: number;
   mitigationTargetIds: string[];
+  mitigationHubId: string | null;
   nodes: TopologyNode[];
   attackLinkIds: string[];
   severedLinkIds: string[];
@@ -173,7 +258,8 @@ export interface SocState {
 }
 
 export interface HoverNodeInfo {
-  nodeId: string;
+  kind: 'topology' | 'geo';
+  id: string;
   screenX: number;
   screenY: number;
 }
