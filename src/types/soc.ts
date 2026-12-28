@@ -1,5 +1,7 @@
 export type SpatialViewMode = 'global' | 'topology';
 
+export type GlobeMapStyle = 'satellite' | 'tactical-dark' | 'hybrid';
+
 export type DefensePosture = 'standard' | 'zero-trust' | 'lockdown';
 
 export type IndianComplianceFramework =
@@ -22,6 +24,8 @@ export interface AdminPolicySettings {
   autoRotateGlobe: boolean;
   show3dLabels: boolean;
   showRadarSweep: boolean;
+  showSubseaCables: boolean;
+  showSolarTerminator: boolean;
   packetDensity: number; // 0.4 to 1.8
   demoAutopilot: boolean;
   ambientSoundscape: boolean;
@@ -349,4 +353,5 @@ export interface CameraTelemetry {
   lon: number;
   altitudeKm: number;
   fps: number;
+  zoom?: number;
 }

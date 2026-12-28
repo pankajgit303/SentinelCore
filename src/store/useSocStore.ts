@@ -20,6 +20,7 @@ import type {
   CopilotAnalysis,
   CopilotChatMessage,
   GlobeCameraPresetId,
+  GlobeMapStyle,
   HoverNodeInfo,
   PlaybookId,
   ScenarioId,
@@ -27,6 +28,14 @@ import type {
   SocState,
   SpatialViewMode,
 } from '../types/soc';
+import {
+  fetchVisitorGeoIntel,
+  measureLiveEdgeTelemetry,
+  traceLiveOsintTarget,
+  type EdgeNetworkTelemetry,
+  type OsintTraceResult,
+  type VisitorGeoIntel,
+} from '../services/realGeoIntel';
 import { socAudio } from '../utils/audioEngine';
 import { formatIST } from '../utils/timeUtils';
 
@@ -46,11 +55,22 @@ const DEFAULT_ADMIN_POLICY: AdminPolicySettings = {
   autoRotateGlobe: false,
   show3dLabels: true,
   showRadarSweep: true,
+  showSubseaCables: true,
+  showSolarTerminator: true,
   packetDensity: 1.0,
   demoAutopilot: false,
   ambientSoundscape: false,
   blockedCountries: [],
 };
+
+export interface GlobeCoordinateTarget {
+  lat: number;
+  lon: number;
+  zoom: number;
+  pitch?: number;
+  label: string;
+  nonce: number;
+}
 
 function getInitialLeftOpen(): boolean {
   if (typeof window === 'undefined') return true;
@@ -94,7 +114,17 @@ export interface SocStore {
   cameraPresetNonce: number;
   globeCameraPreset: GlobeCameraPresetId;
   globeCameraNonce: number;
+  globeMapStyle: GlobeMapStyle;
+  globeCoordTarget: GlobeCoordinateTarget | null;
   hoveredTarget: HoverNodeInfo | null;
+
+  // Real-World Live Geo-Intel & Browser Edge Telemetry
+  visitorIntel: VisitorGeoIntel | null;
+  visitorIpMasked: boolean;
+  edgeTelemetry: EdgeNetworkTelemetry;
+  osintTrace: OsintTraceResult | null;
+  osintLoading: boolean;
+  osintError: string | null;
 
   // AI SOC Copilot
   copilotAnalysis: CopilotAnalysis | null;
@@ -125,11 +155,25 @@ export interface SocStore {
 
   selectCameraPreset: (preset: CameraPresetId) => void;
   selectGlobeCameraPreset: (preset: GlobeCameraPresetId) => void;
+  setGlobeMapStyle: (style: GlobeMapStyle) => void;
+  flyToGlobeCoordinates: (
+    lat: number,
+    lon: number,
+    zoom: number,
+    label: string,
+    pitch?: number,
+  ) => void;
   cycleCameraPreset: () => void;
   selectNode: (nodeId: string | null) => void;
   focusGeoHub: (hubId: string) => void;
   drillDownDataCenter: (hubId: string) => void;
   selectGeoHubFrom3D: (hubId: string, drillDown: boolean) => void;
+
+  toggleVisitorIpMasked: () => void;
+  refreshVisitorIntel: () => Promise<void>;
+  refreshEdgeTelemetry: () => Promise<void>;
+  runOsintTrace: (query: string) => Promise<void>;
+  clearOsintTrace: () => void;
 
   updatePolicy: (patch: Partial<AdminPolicySettings>) => void;
   toggleBlockedCountry: (countryCode: string) => void;
@@ -168,7 +212,23 @@ export const useSocStore = create<SocStore>((set, get) => ({
   cameraPresetNonce: 0,
   globeCameraPreset: 'india-focus', // Default 3D camera centered on India (21.5°N, 79.0°E)
   globeCameraNonce: 0,
+  globeMapStyle: 'satellite',
+  globeCoordTarget: null,
   hoveredTarget: null,
+
+  visitorIntel: null,
+  visitorIpMasked: true,
+  edgeTelemetry: {
+    liveRttMs: 16,
+    effectiveType: 'WIFI/ETH',
+    downlinkMbps: null,
+    browserRttMs: null,
+    online: true,
+    measuredAtMs: Date.now(),
+  },
+  osintTrace: null,
+  osintLoading: false,
+  osintError: null,
 
   copilotAnalysis: null,
   analyzing: false,
@@ -342,6 +402,26 @@ export const useSocStore = create<SocStore>((set, get) => ({
     }));
   },
 
+  setGlobeMapStyle: (style) => {
+    socAudio.playClick();
+    set({ globeMapStyle: style });
+  },
+
+  flyToGlobeCoordinates: (lat, lon, zoom, label, pitch = 40) => {
+    socAudio.playClick();
+    set((s) => ({
+      viewMode: 'global',
+      globeCoordTarget: {
+        lat,
+        lon,
+        zoom,
+        pitch,
+        label,
+        nonce: (s.globeCoordTarget?.nonce ?? 0) + 1,
+      },
+    }));
+  },
+
   cycleCameraPreset: () => {
     const s = get();
     if (s.viewMode === 'global') {
@@ -416,6 +496,135 @@ export const useSocStore = create<SocStore>((set, get) => ({
         leftRailOpen:
           typeof window !== 'undefined' && window.innerWidth >= 1024 ? true : s.leftRailOpen,
       }));
+    }
+  },
+
+  toggleVisitorIpMasked: () => {
+    socAudio.playClick();
+    set((s) => ({ visitorIpMasked: !s.visitorIpMasked }));
+  },
+
+  refreshVisitorIntel: async () => {
+    const intel = await fetchVisitorGeoIntel();
+    set({ visitorIntel: intel });
+  },
+
+  refreshEdgeTelemetry: async () => {
+    const telem = await measureLiveEdgeTelemetry();
+    set({ edgeTelemetry: telem });
+  },
+
+  clearOsintTrace: () => {
+    socAudio.playClick();
+    set({ osintTrace: null, osintError: null });
+  },
+
+  runOsintTrace: async (query) => {
+    const trimmed = query.trim();
+    if (!trimmed) return;
+    socAudio.playClick();
+    set({ osintLoading: true, osintError: null });
+
+    try {
+      const trace = await traceLiveOsintTarget(trimmed, get().visitorIntel, formatIST());
+      const nearestHub = GEO_HUB_MAP[trace.nearestIndianHubId] ?? DATA_CENTERS[0];
+
+      const osintEvent: SiemEvent = {
+        id: `evt-osint-${Date.now()}`,
+        timestamp: trace.tracedAtIst,
+        sourceIp: trace.resolvedIp,
+        sourceCity: trace.city,
+        sourceCountryCode: trace.countryCode,
+        sourceAsn: trace.asn,
+        sourceHubId: trace.nearestIndianHubId,
+        targetHubId: trace.nearestIndianHubId,
+        targetHubName: nearestHub.name,
+        targetNodeId: nearestHub.mappedNodeId ?? 'pub-gateway',
+        targetNodeName: 'OSINT Recon Sensor',
+        severity: trace.riskPosture === 'EXTERNAL_TRANSIT' ? 'WARN' : 'INFO',
+        cvss: trace.riskPosture === 'EXTERNAL_TRANSIT' ? 4.2 : 1.0,
+        mitreId: 'T1590',
+        message: `Live OSINT Trace: ${trace.query} → ${trace.resolvedIp} (${trace.city}, ${trace.countryCode} · ${trace.asn} · ${trace.org}) · ${trace.distanceKm.toLocaleString()} km (~${trace.estimatedFiberRttMs} ms RTT)`,
+      };
+
+      set((s) => ({
+        osintTrace: trace,
+        osintLoading: false,
+        osintError: null,
+        viewMode: 'global',
+        globeCoordTarget: {
+          lat: trace.lat,
+          lon: trace.lon,
+          zoom: trace.distanceKm < 1200 ? 6.4 : 4.6,
+          pitch: 34,
+          label: `${trace.query} (${trace.city})`,
+          nonce: (s.globeCoordTarget?.nonce ?? 0) + 1,
+        },
+        socState: {
+          ...s.socState,
+          siemEvents: [osintEvent, ...s.socState.siemEvents].slice(0, 60),
+        },
+        chatMessages: [
+          ...s.chatMessages,
+          {
+            id: `osint-usr-${Date.now()}`,
+            role: 'user',
+            content: `OSINT Trace: ${trace.query}`,
+            timestamp: trace.tracedAtIst,
+          },
+          {
+            id: `osint-ai-${Date.now() + 1}`,
+            role: 'assistant',
+            content: trace.copilotSummary,
+            timestamp: trace.tracedAtIst,
+            engine: 'sentinel-local-engine',
+          },
+        ],
+      }));
+
+      get().pushToast(
+        'success',
+        `Live OSINT Trace · ${trace.city}, ${trace.countryCode}`,
+        `${trace.query} → ${trace.resolvedIp} (${trace.asn}) · ${trace.distanceKm.toLocaleString()} km · ~${trace.estimatedFiberRttMs} ms fiber RTT.`,
+      );
+
+      // Optional async Gemini AI Copilot posture enrichment if server-side key is configured
+      try {
+        const res = await fetch('/api/copilot/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            question: `Provide a 2-sentence security & DPDP/CERT-In peering assessment for this live OSINT trace: ${trace.copilotSummary}`,
+            state: get().socState,
+          }),
+        });
+        if (res.ok) {
+          const data = (await res.json()) as {
+            reply?: string;
+            engine?: 'gemini-2.5-flash' | 'sentinel-local-engine';
+          };
+          if (data.engine === 'gemini-2.5-flash' && data.reply) {
+            set((s) => ({
+              chatMessages: [
+                ...s.chatMessages,
+                {
+                  id: `osint-gemini-${Date.now()}`,
+                  role: 'assistant',
+                  content: data.reply!,
+                  timestamp: formatIST(),
+                  engine: 'gemini-2.5-flash',
+                },
+              ],
+            }));
+          }
+        }
+      } catch {
+        // Local OSINT commentary already posted seamlessly
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to trace target host.';
+      set({ osintLoading: false, osintError: msg });
+      get().pushToast('warning', 'OSINT Trace Failed', msg);
     }
   },
 

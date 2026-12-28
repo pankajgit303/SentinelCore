@@ -23,6 +23,15 @@ import chatHandler from '../../api/copilot/chat.js';
 import healthHandler from '../../api/health.js';
 import type { ServerlessRequest, ServerlessResponse } from '../server/copilotService.js';
 import {
+  buildGreatCircleSegments,
+  buildSolarTerminatorGeoJson,
+  buildSubseaCablesGeoJson,
+  computeHaversineKm,
+  findNearestIndianHub,
+  maskIpAddress,
+  sanitizeOsintTarget,
+} from '../services/realGeoIntel.js';
+import {
   buildLiveIncidentReport,
   buildLocalCopilotReply,
   buildLocalThreatAnalysis,
@@ -270,4 +279,27 @@ test('Vercel serverless API handlers (/api/health, /api/copilot/analyze, /api/co
       process.env.GEMINI_API_KEY = prevKey;
     }
   }
+});
+
+test('realGeoIntel computes Haversine distances, nearest Indian hub, subsea cable GeoJSON, solar terminator, and IP masking', () => {
+  // Mumbai (19.0760, 72.8777) to Delhi NCR (28.6139, 77.2090) ~ 1,148 km
+  const mumDelKm = computeHaversineKm(19.076, 72.8777, 28.6139, 77.209);
+  assert.ok(mumDelKm > 1100 && mumDelKm < 1220, `Unexpected Mumbai-Delhi distance: ${mumDelKm}`);
+
+  const nearestToPune = findNearestIndianHub(18.5204, 73.8567);
+  assert.equal(nearestToPune.hub.id, 'dc-in-west');
+
+  assert.equal(maskIpAddress('103.21.58.10'), '103.21.•••.•••');
+  assert.equal(sanitizeOsintTarget('https://RBI.org.in/scripts/index.aspx'), 'rbi.org.in');
+
+  const cables = buildSubseaCablesGeoJson();
+  assert.ok(cables.features.length >= 4);
+
+  const solar = buildSolarTerminatorGeoJson(new Date('2026-06-21T12:00:00Z'));
+  assert.equal(solar.features.length, 1);
+  assert.equal(solar.features[0].geometry.type, 'Polygon');
+
+  // Trans-Pacific arc splits cleanly across antimeridian without >180° jump
+  const transPacific = buildGreatCircleSegments(139.69, 35.68, -122.41, 37.77, 48);
+  assert.ok(transPacific.length >= 2);
 });

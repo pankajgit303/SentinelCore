@@ -6,13 +6,24 @@ import {
   Binary,
   ChevronLeft,
   Cpu,
+  Eye,
+  EyeOff,
   Globe2,
+  Loader2,
+  MapPin,
+  MessageSquareShare,
   Radar,
+  Search,
   Server,
   ShieldCheck,
+  Wifi,
+  X,
+  ZoomIn,
 } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
 import { DATA_CENTERS, formatLat, formatLon, GEO_HUB_MAP, ORIGIN_HUBS } from '../../data/geoData';
 import { ATTACK_SCENARIOS } from '../../data/topology';
+import { maskIpAddress } from '../../services/realGeoIntel';
 import { useSocStore, type LeftRailTab } from '../../store/useSocStore';
 
 export function LeftTacticalRail() {
@@ -33,8 +44,29 @@ export function LeftTacticalRail() {
   const inspectPacket = useSocStore((s) => s.inspectPacket);
   const toggleBlockedCountry = useSocStore((s) => s.toggleBlockedCountry);
   const setViewMode = useSocStore((s) => s.setViewMode);
+  const setRightRailOpen = useSocStore((s) => s.setRightRailOpen);
+  const globeMapStyle = useSocStore((s) => s.globeMapStyle);
+  const setGlobeMapStyle = useSocStore((s) => s.setGlobeMapStyle);
+  const flyToGlobeCoordinates = useSocStore((s) => s.flyToGlobeCoordinates);
+  const visitorIntel = useSocStore((s) => s.visitorIntel);
+  const visitorIpMasked = useSocStore((s) => s.visitorIpMasked);
+  const toggleVisitorIpMasked = useSocStore((s) => s.toggleVisitorIpMasked);
+  const edgeTelemetry = useSocStore((s) => s.edgeTelemetry);
+  const osintTrace = useSocStore((s) => s.osintTrace);
+  const osintLoading = useSocStore((s) => s.osintLoading);
+  const osintError = useSocStore((s) => s.osintError);
+  const runOsintTrace = useSocStore((s) => s.runOsintTrace);
+  const clearOsintTrace = useSocStore((s) => s.clearOsintTrace);
+
+  const [traceInput, setTraceInput] = useState('');
 
   if (cinematicMode) return null;
+
+  const handleTraceSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!traceInput.trim() || osintLoading) return;
+    void runOsintTrace(traceInput.trim());
+  };
 
   const activeScenario = socState.activeScenarioId
     ? ATTACK_SCENARIOS[socState.activeScenarioId]
@@ -145,7 +177,7 @@ export function LeftTacticalRail() {
               <div className="flex items-center gap-1 rounded-lg bg-[#03060C]/70 p-0.5">
                 {(
                   [
-                    { id: 'intel', label: 'India Hubs', Icon: Globe2 },
+                    { id: 'intel', label: 'Geo Intel', Icon: Globe2 },
                     { id: 'siem', label: 'SIEM (IST)', Icon: Activity },
                     { id: 'inspector', label: 'Asset', Icon: Cpu },
                   ] as const
@@ -215,7 +247,199 @@ export function LeftTacticalRail() {
             <div className="soc-scroll flex-1 overflow-y-auto px-3 py-2.5">
               {leftRailTab === 'intel' && (
                 <div className="space-y-3">
-                  {/* 6 Protected Indian Sovereign Data Centers */}
+                  {/* 1. Live Visitor Geolocation ("LIVE ANALYST TERMINAL") + Real Browser RTT */}
+                  <div
+                    data-testid="analyst-terminal-card"
+                    className="rounded-lg border border-[#10B981]/35 bg-[#10B981]/[0.07] p-2"
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!visitorIntel) return;
+                          flyToGlobeCoordinates(
+                            visitorIntel.lat,
+                            visitorIntel.lon,
+                            11.4,
+                            `Analyst Terminal (${visitorIntel.city})`,
+                            40,
+                          );
+                        }}
+                        className="inline-flex items-center gap-1.5 text-left min-w-0"
+                        title="Fly 3D Globe to Your Live Analyst Terminal"
+                      >
+                        <span className="h-1.5 w-1.5 rounded-full bg-[#00FF87] animate-pulse shrink-0" />
+                        <span className="font-mono text-[9px] font-semibold tracking-wider text-[#00FF87] uppercase truncate">
+                          Live Analyst Terminal
+                        </span>
+                      </button>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <span className="inline-flex items-center gap-0.5 rounded bg-[#03060C]/70 px-1.5 py-px font-mono text-[8.5px] text-[#38BDF8]">
+                          <Wifi className="h-2.5 w-2.5" />
+                          <span>{edgeTelemetry.liveRttMs}ms</span>
+                        </span>
+                        {visitorIntel && (
+                          <button
+                            type="button"
+                            data-testid="toggle-visitor-ip-mask"
+                            onClick={toggleVisitorIpMasked}
+                            title={visitorIpMasked ? 'Unmask Your Public IP' : 'Mask Your Public IP'}
+                            className="rounded border border-white/10 bg-[#03060C]/65 p-0.5 text-slate-300 transition hover:text-white"
+                          >
+                            {visitorIpMasked ? (
+                              <Eye className="h-2.5 w-2.5" />
+                            ) : (
+                              <EyeOff className="h-2.5 w-2.5" />
+                            )}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {visitorIntel ? (
+                      <>
+                        <div className="mt-1 text-[10.5px] font-medium text-slate-100 leading-snug">
+                          Your Node: <span className="text-[#00FF87]">{visitorIntel.city}</span> ·{' '}
+                          <span className="text-slate-300">{visitorIntel.isp}</span>
+                        </div>
+                        <div className="mt-0.5 flex flex-wrap items-center justify-between gap-1 font-mono text-[8.8px] text-slate-400">
+                          <span>
+                            {visitorIpMasked ? maskIpAddress(visitorIntel.ip) : visitorIntel.ip} ·{' '}
+                            {visitorIntel.asn}
+                          </span>
+                          <span className="text-[#38BDF8]">
+                            {visitorIntel.distanceToHubKm.toLocaleString()} km to{' '}
+                            {GEO_HUB_MAP[visitorIntel.nearestHubId]?.shortName ?? 'IN-West'}
+                          </span>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="mt-1 font-mono text-[9.5px] text-slate-400">
+                        Resolving passive IP telemetry &amp; nearest sovereign uplink…
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 2. Live OSINT IP & Domain Tracer (Cloudflare DoH + Real GeoIP) */}
+                  <div
+                    data-testid="live-osint-tracer"
+                    className="rounded-lg border border-[#818CF8]/30 bg-[#03060C]/60 p-2"
+                  >
+                    <div className="mb-1.5 flex items-center justify-between">
+                      <span className="inline-flex items-center gap-1 font-mono text-[9px] font-semibold tracking-wider text-[#C7D2FE] uppercase">
+                        <Radar className="h-3 w-3 text-[#818CF8]" />
+                        <span>Live IP / Domain Trace</span>
+                      </span>
+                      <span className="font-mono text-[8.5px] text-slate-400">DoH + GeoIP</span>
+                    </div>
+
+                    <form onSubmit={handleTraceSubmit} className="flex items-center gap-1">
+                      <div className="relative flex-1 min-w-0">
+                        <Search className="pointer-events-none absolute left-2 top-1/2 h-3 w-3 -translate-y-1/2 text-slate-500" />
+                        <input
+                          type="text"
+                          data-testid="osint-trace-input"
+                          value={traceInput}
+                          onChange={(e) => setTraceInput(e.target.value)}
+                          placeholder="1.1.1.1, github.com, rbi.org.in…"
+                          className="w-full rounded-md border border-white/10 bg-[#03060C]/85 py-1 pl-6 pr-2 font-mono text-[10px] text-slate-100 placeholder:text-slate-500 focus:border-[#818CF8]/60 focus:outline-none"
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        data-testid="osint-trace-submit"
+                        disabled={osintLoading || !traceInput.trim()}
+                        className="inline-flex items-center gap-1 rounded-md border border-[#818CF8]/45 bg-[#818CF8]/20 px-2 py-1 font-mono text-[9.5px] font-semibold text-[#C7D2FE] transition hover:bg-[#818CF8]/30 disabled:opacity-45 shrink-0"
+                      >
+                        {osintLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : 'Trace'}
+                      </button>
+                    </form>
+
+                    {/* 1-Click Real OSINT Sample Targets */}
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                      {(['rbi.org.in', 'github.com', '1.1.1.1', '8.8.8.8'] as const).map((sample) => (
+                        <button
+                          key={sample}
+                          type="button"
+                          onClick={() => {
+                            setTraceInput(sample);
+                            void runOsintTrace(sample);
+                          }}
+                          className="rounded border border-white/[0.07] bg-white/[0.03] px-1.5 py-0.5 font-mono text-[8.5px] text-slate-300 transition hover:border-[#818CF8]/45 hover:text-white"
+                        >
+                          {sample}
+                        </button>
+                      ))}
+                    </div>
+
+                    {osintError && (
+                      <div className="mt-1.5 rounded border border-[#F59E0B]/35 bg-[#F59E0B]/10 px-2 py-1 font-mono text-[9px] text-[#FBBF24]">
+                        {osintError}
+                      </div>
+                    )}
+
+                    {osintTrace && (
+                      <div
+                        data-testid="osint-trace-result"
+                        className="mt-2 rounded-md border border-[#818CF8]/35 bg-[#818CF8]/10 p-2 font-mono text-[9px]"
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="font-semibold text-[#E0E7FF] truncate">
+                            {osintTrace.query} → {osintTrace.resolvedIp}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={clearOsintTrace}
+                            title="Clear OSINT Trace"
+                            className="text-slate-400 hover:text-white"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </div>
+                        <div className="mt-0.5 text-slate-200 truncate">
+                          <MapPin className="mr-0.5 inline h-2.5 w-2.5 text-[#00FF87]" />
+                          {osintTrace.city}, {osintTrace.country} ({osintTrace.countryCode})
+                        </div>
+                        <div className="mt-0.5 text-slate-400 truncate">
+                          {osintTrace.asn} · {osintTrace.org}
+                        </div>
+                        <div className="mt-1 flex items-center justify-between text-[#00FF87]">
+                          <span>{osintTrace.distanceKm.toLocaleString()} km geodesic</span>
+                          <span>~{osintTrace.estimatedFiberRttMs} ms fiber RTT</span>
+                        </div>
+                        <div className="mt-1.5 flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (globeMapStyle === 'tactical-dark') setGlobeMapStyle('hybrid');
+                              flyToGlobeCoordinates(
+                                osintTrace.lat,
+                                osintTrace.lon,
+                                13.2,
+                                `${osintTrace.query} Street Satellite`,
+                                45,
+                              );
+                            }}
+                            className="inline-flex flex-1 items-center justify-center gap-1 rounded border border-[#10B981]/40 bg-[#10B981]/15 py-1 text-[8.8px] font-semibold text-[#00FF87] transition hover:bg-[#10B981]/25"
+                          >
+                            <ZoomIn className="h-2.5 w-2.5" />
+                            <span>Street Sat</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRightRailOpen(true)}
+                            className="inline-flex flex-1 items-center justify-center gap-1 rounded border border-[#818CF8]/40 bg-[#818CF8]/18 py-1 text-[8.8px] font-semibold text-[#C7D2FE] transition hover:bg-[#818CF8]/28"
+                          >
+                            <MessageSquareShare className="h-2.5 w-2.5" />
+                            <span>Copilot Intel</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 3. 6 Protected Indian Sovereign Data Centers */}
                   <div>
                     <div className="mb-1.5 flex items-center justify-between">
                       <span className="font-mono text-[9.5px] font-semibold tracking-wider text-slate-300 uppercase">
@@ -276,15 +500,38 @@ export function LeftTacticalRail() {
                                 </div>
                               </button>
 
-                              <button
-                                type="button"
-                                onClick={() => drillDownDataCenter(dc.id)}
-                                title={`Enter ${dc.name} 3D Internal Topology`}
-                                className="inline-flex items-center gap-0.5 rounded-md border border-[#38BDF8]/30 bg-[#38BDF8]/12 px-1.5 py-1 font-mono text-[9.5px] font-medium text-[#00E5FF] transition hover:bg-[#38BDF8]/25 shrink-0"
-                              >
-                                <span>3D</span>
-                                <ArrowUpRight className="h-3 w-3" />
-                              </button>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (globeMapStyle === 'tactical-dark') {
+                                      setGlobeMapStyle('hybrid');
+                                    }
+                                    flyToGlobeCoordinates(
+                                      dc.lat,
+                                      dc.lon,
+                                      13.2,
+                                      `${dc.city} Street Satellite`,
+                                      46,
+                                    );
+                                  }}
+                                  title={`Inspect ${dc.city} Real-World Street Satellite`}
+                                  className="inline-flex items-center gap-0.5 rounded-md border border-[#10B981]/30 bg-[#10B981]/12 px-1.5 py-1 font-mono text-[9px] font-medium text-[#00FF87] transition hover:bg-[#10B981]/25"
+                                >
+                                  <ZoomIn className="h-2.5 w-2.5" />
+                                  <span>Sat</span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => drillDownDataCenter(dc.id)}
+                                  title={`Enter ${dc.name} 3D Internal Topology`}
+                                  className="inline-flex items-center gap-0.5 rounded-md border border-[#38BDF8]/30 bg-[#38BDF8]/12 px-1.5 py-1 font-mono text-[9.5px] font-medium text-[#00E5FF] transition hover:bg-[#38BDF8]/25"
+                                >
+                                  <span>3D</span>
+                                  <ArrowUpRight className="h-3 w-3" />
+                                </button>
+                              </div>
                             </div>
                           </div>
                         );

@@ -247,6 +247,20 @@ export function AdminPolicyDrawer() {
                 </div>
 
                 <ToggleRow
+                  label="Subsea Fiber Cable Corridors"
+                  description="Plot Mumbai & Chennai submarine cable routes (SEA-ME-WE 6, 2Africa, i2i, BBG)."
+                  checked={policy.showSubseaCables}
+                  onChange={(v) => updatePolicy({ showSubseaCables: v })}
+                />
+
+                <ToggleRow
+                  label="Real-Time UTC Solar Terminator"
+                  description="Overlay live astronomical day/night shadow polygon across the 3D Earth."
+                  checked={policy.showSolarTerminator}
+                  onChange={(v) => updatePolicy({ showSolarTerminator: v })}
+                />
+
+                <ToggleRow
                   label="Auto-Rotate 3D Earth"
                   description="Orbital rotation when idle (off by default to keep India centered)."
                   checked={policy.autoRotateGlobe}

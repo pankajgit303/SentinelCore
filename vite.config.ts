@@ -51,11 +51,27 @@ export default defineConfig(() => {
   return {
     plugins: [react(), tailwindcss(), sentinelCopilotApiPlugin()],
     build: {
-      chunkSizeWarningLimit: 1100,
+      chunkSizeWarningLimit: 1200,
       rolldownOptions: {
         output: {
           codeSplitting: {
             groups: [
+              {
+                name: 'maplibre-globe',
+                test: /node_modules[\\/]maplibre-gl/,
+              },
+              {
+                name: 'deckgl-layers',
+                test: /node_modules[\\/]@deck\.gl[\\/]layers/,
+              },
+              {
+                name: 'deckgl-core',
+                test: /node_modules[\\/]@deck\.gl[\\/](core|mapbox)/,
+              },
+              {
+                name: 'luma-webgl',
+                test: /node_modules[\\/](@luma\.gl|@loaders\.gl|@math\.gl)/,
+              },
               {
                 name: 'three-engine',
                 test: /node_modules[\\/]three/,

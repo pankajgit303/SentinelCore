@@ -6,16 +6,20 @@ import {
   Flame,
   Globe2,
   Grid3X3,
+  Layers,
   Network,
+  Radar,
   RotateCcw,
   Search,
   Server,
   SlidersHorizontal,
   Zap,
+  ZoomIn,
 } from 'lucide-react';
 import { useEffect, useMemo, useState, type ComponentType, type KeyboardEvent } from 'react';
 import { DATA_CENTERS } from '../../data/geoData';
 import { PLAYBOOK_ACTIONS, SCENARIO_LIST } from '../../data/topology';
+import { isIpLiteral, sanitizeOsintTarget } from '../../services/realGeoIntel';
 import { useSocStore } from '../../store/useSocStore';
 
 interface CommandItem {
@@ -47,6 +51,9 @@ export function CommandPaletteModal() {
   const dataLocalizationLock = useSocStore((s) => s.adminPolicy.dataLocalizationLock);
   const updatePolicy = useSocStore((s) => s.updatePolicy);
   const selectGlobeCameraPreset = useSocStore((s) => s.selectGlobeCameraPreset);
+  const setGlobeMapStyle = useSocStore((s) => s.setGlobeMapStyle);
+  const flyToGlobeCoordinates = useSocStore((s) => s.flyToGlobeCoordinates);
+  const runOsintTrace = useSocStore((s) => s.runOsintTrace);
 
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -81,6 +88,72 @@ export function CommandPaletteModal() {
         Icon: SlidersHorizontal,
         accentClass: 'text-[#F59E0B]',
         run: () => updatePolicy({ dataLocalizationLock: !dataLocalizationLock }),
+      },
+      {
+        id: 'style-satellite',
+        group: '3D Satellite Globe Layers',
+        label: 'Switch Globe Layer: Real Satellite (Esri World Imagery)',
+        hint: 'SAT',
+        keywords: 'satellite esri imagery globe map style layer',
+        Icon: Layers,
+        run: () => {
+          setViewMode('global');
+          setGlobeMapStyle('satellite');
+        },
+      },
+      {
+        id: 'style-hybrid',
+        group: '3D Satellite Globe Layers',
+        label: 'Switch Globe Layer: Hybrid (Satellite + Roads + Borders)',
+        hint: 'HYB',
+        keywords: 'hybrid roads labels satellite globe map style layer',
+        Icon: Layers,
+        run: () => {
+          setViewMode('global');
+          setGlobeMapStyle('hybrid');
+        },
+      },
+      {
+        id: 'style-dark',
+        group: '3D Satellite Globe Layers',
+        label: 'Switch Globe Layer: Tactical Dark (CARTO Dark Matter)',
+        hint: 'DARK',
+        keywords: 'tactical dark carto globe map style layer',
+        Icon: Layers,
+        run: () => {
+          setViewMode('global');
+          setGlobeMapStyle('tactical-dark');
+        },
+      },
+      {
+        id: 'osint-rbi',
+        group: 'Live OSINT IP / Domain Tracer',
+        label: 'Live OSINT Trace: rbi.org.in (Reserve Bank Sovereign Core)',
+        hint: 'DoH + GeoIP',
+        keywords: 'trace osint ip domain rbi.org.in dns',
+        Icon: Radar,
+        accentClass: 'text-[#818CF8]',
+        run: () => void runOsintTrace('rbi.org.in'),
+      },
+      {
+        id: 'osint-github',
+        group: 'Live OSINT IP / Domain Tracer',
+        label: 'Live OSINT Trace: github.com (Global Edge Infrastructure)',
+        hint: 'DoH + GeoIP',
+        keywords: 'trace osint ip domain github.com dns',
+        Icon: Radar,
+        accentClass: 'text-[#818CF8]',
+        run: () => void runOsintTrace('github.com'),
+      },
+      {
+        id: 'osint-cf',
+        group: 'Live OSINT IP / Domain Tracer',
+        label: 'Live OSINT Trace: 1.1.1.1 (Cloudflare Anycast DNS)',
+        hint: 'DoH + GeoIP',
+        keywords: 'trace osint ip domain 1.1.1.1 cloudflare dns',
+        Icon: Radar,
+        accentClass: 'text-[#818CF8]',
+        run: () => void runOsintTrace('1.1.1.1'),
       },
       {
         id: 'view-topology',
@@ -153,6 +226,17 @@ export function CommandPaletteModal() {
         },
       });
       list.push({
+        id: `street-${dc.id}`,
+        group: 'Global Data Centers',
+        label: `Zoom to ${dc.city} Real-World Street Satellite`,
+        hint: 'ZOOM 13',
+        keywords: `street satellite zoom ${dc.name} ${dc.city}`,
+        Icon: ZoomIn,
+        accentClass: 'text-[#00FF87]',
+        run: () =>
+          flyToGlobeCoordinates(dc.lat, dc.lon, 13.2, `${dc.city} Street Satellite`, 46),
+      });
+      list.push({
         id: `drill-${dc.id}`,
         group: 'Global Data Centers',
         label: `Drill into ${dc.shortName} Internal 3D Topology`,
@@ -221,11 +305,14 @@ export function CommandPaletteModal() {
     drillDownDataCenter,
     executePlaybook,
     exportReport,
+    flyToGlobeCoordinates,
     focusGeoHub,
     openLatestPacketInspector,
     restoreBaseline,
+    runOsintTrace,
     selectGlobeCameraPreset,
     setAdminOpen,
+    setGlobeMapStyle,
     setMitreOpen,
     setViewMode,
     toggleCinematicMode,
@@ -234,16 +321,39 @@ export function CommandPaletteModal() {
   ]);
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const raw = query.trim();
+    const q = raw.toLowerCase();
     if (!q) return items;
-    return items.filter(
+
+    const stripped = sanitizeOsintTarget(raw.replace(/^trace\s+/i, ''));
+    const looksLikeDomainOrIp =
+      isIpLiteral(stripped) || /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(stripped);
+
+    const dynamicTraceItem: CommandItem[] = looksLikeDomainOrIp
+      ? [
+          {
+            id: `dynamic-osint-${stripped}`,
+            group: 'Live OSINT IP / Domain Tracer',
+            label: `Live OSINT Trace "${stripped}" (Cloudflare DoH + GeoIP + 3D Fly-To)`,
+            hint: 'ENTER',
+            keywords: stripped,
+            Icon: Radar,
+            accentClass: 'text-[#00FF87]',
+            run: () => void runOsintTrace(stripped),
+          },
+        ]
+      : [];
+
+    const matched = items.filter(
       (item) =>
         item.label.toLowerCase().includes(q) ||
         item.group.toLowerCase().includes(q) ||
         item.keywords.toLowerCase().includes(q) ||
         item.hint.toLowerCase().includes(q),
     );
-  }, [items, query]);
+
+    return [...dynamicTraceItem, ...matched];
+  }, [items, query, runOsintTrace]);
 
   useEffect(() => {
     setActiveIndex(0);
@@ -299,7 +409,7 @@ export function CommandPaletteModal() {
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={handleKeyDown}
-                placeholder="Jump to Data Center, trigger simulation, open MITRE or export report…"
+                placeholder="Trace any IP/domain (e.g. github.com, 1.1.1.1), fly to city satellite, or trigger simulation…"
                 className="w-full bg-transparent text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none"
               />
               <kbd className="rounded border border-white/10 bg-white/[0.05] px-1.5 py-0.5 font-mono text-[9.5px] text-slate-400 shrink-0">

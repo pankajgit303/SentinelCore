@@ -118,3 +118,42 @@ html[data-webgl="software"] .optical-glass-elevated {
 .soc-scroll::-webkit-scrollbar-thumb:hover {
   background-color: rgba(56, 189, 248, 0.45);
 }
+
+/* Deep-space #03060C starfield & orbital atmosphere backdrop behind transparent MapLibre 3D Globe */
+.deep-space-starfield {
+  background-color: #03060c;
+  background-image:
+    radial-gradient(circle at 50% 50%, rgba(0, 180, 255, 0.11) 0%, rgba(6, 20, 46, 0.06) 36%, rgba(3, 6, 12, 0) 68%),
+    radial-gradient(1.2px 1.2px at 14% 22%, rgba(226, 232, 240, 0.72) 50%, transparent 100%),
+    radial-gradient(1px 1px at 28% 68%, rgba(56, 189, 248, 0.65) 50%, transparent 100%),
+    radial-gradient(1.4px 1.4px at 42% 16%, rgba(255, 255, 255, 0.68) 50%, transparent 100%),
+    radial-gradient(1px 1px at 63% 81%, rgba(125, 211, 252, 0.58) 50%, transparent 100%),
+    radial-gradient(1.3px 1.3px at 77% 29%, rgba(226, 232, 240, 0.7) 50%, transparent 100%),
+    radial-gradient(1px 1px at 88% 62%, rgba(56, 189, 248, 0.62) 50%, transparent 100%),
+    radial-gradient(1.2px 1.2px at 19% 84%, rgba(226, 232, 240, 0.52) 50%, transparent 100%),
+    radial-gradient(1px 1px at 91% 18%, rgba(255, 255, 255, 0.6) 50%, transparent 100%);
+  background-size: 100% 100%, 340px 340px, 420px 420px, 510px 510px, 390px 390px, 460px 460px, 370px 370px, 490px 490px, 530px 530px;
+}
+
+.maplibregl-canvas {
+  outline: none !important;
+}
+
+@keyframes sentinel-ring-expand {
+  0% {
+    transform: translate(-50%, -50%) scale(0.65);
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.45);
+    opacity: 0;
+  }
+}
+
+.sentinel-beacon-pulse {
+  animation: sentinel-ring-expand 2.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.sentinel-beacon-pulse-fast {
+  animation: sentinel-ring-expand 1.25s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}

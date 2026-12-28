@@ -1,4 +1,5 @@
 import { formatLat, formatLon } from '../../data/geoData';
+import { useSocStore } from '../../store/useSocStore';
 import type { CameraTelemetry, SpatialViewMode } from '../../types/soc';
 
 interface ViewportTelemetryFrameProps {
@@ -15,6 +16,8 @@ export function ViewportTelemetryFrame({
   viewMode,
   cinematicMode,
 }: ViewportTelemetryFrameProps) {
+  const edgeTelemetry = useSocStore((s) => s.edgeTelemetry);
+
   return (
     <div
       className="pointer-events-none fixed inset-0 z-10 overflow-hidden select-none"
@@ -76,7 +79,12 @@ export function ViewportTelemetryFrame({
           </div>
 
           <div className="absolute bottom-2.5 right-3.5 hidden lg:flex items-center gap-2 font-mono text-[9.5px] tracking-wider text-slate-500">
-            <span>WEBGL2 · ACES</span>
+            <span data-testid="live-edge-rtt" className="text-[#38BDF8]/85">
+              RTT {edgeTelemetry.liveRttMs}MS · {edgeTelemetry.effectiveType}
+              {edgeTelemetry.downlinkMbps ? ` (${edgeTelemetry.downlinkMbps}Mbps)` : ''}
+            </span>
+            <span className="text-slate-600">|</span>
+            <span>{viewMode === 'global' ? '3D GLOBE' : 'WEBGL2 · ACES'}</span>
             <span className="text-slate-600">|</span>
             <span className="text-[#10B981]/90">{telemetry.fps} FPS</span>
           </div>

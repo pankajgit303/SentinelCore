@@ -58,6 +58,8 @@ export default function App() {
   const tickSiem = useSocStore((s) => s.tickSiem);
   const executePlaybook = useSocStore((s) => s.executePlaybook);
   const triggerScenario = useSocStore((s) => s.triggerScenario);
+  const refreshVisitorIntel = useSocStore((s) => s.refreshVisitorIntel);
+  const refreshEdgeTelemetry = useSocStore((s) => s.refreshEdgeTelemetry);
 
   const tickCountRef = useRef(0);
   const autopilotIndexRef = useRef(0);
@@ -78,6 +80,16 @@ export default function App() {
       mql.removeEventListener('change', handleViewportCheck);
     };
   }, []);
+
+  // Silent startup IP Geolocation ("LIVE ANALYST TERMINAL") + Live Browser Edge RTT Telemetry
+  useEffect(() => {
+    void refreshVisitorIntel();
+    void refreshEdgeTelemetry();
+    const rttTimer = window.setInterval(() => {
+      void refreshEdgeTelemetry();
+    }, 11_000);
+    return () => window.clearInterval(rttTimer);
+  }, [refreshVisitorIntel, refreshEdgeTelemetry]);
 
   // Live SIEM & Rolling Sparkline Telemetry Ticker
   useEffect(() => {

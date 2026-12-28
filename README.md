@@ -8,6 +8,7 @@
 [![React 19](https://img.shields.io/badge/React-19.0-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-7.0-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Three.js](https://img.shields.io/badge/Three.js-0.188_WebGL2-03060C?style=for-the-badge&logo=threedotjs&logoColor=00E5FF)](https://threejs.org/)
+[![MapLibre GL](https://img.shields.io/badge/MapLibre_GL-3D_Satellite_Globe-10B981?style=for-the-badge&logo=maplibre&logoColor=white)](https://maplibre.org/)
 [![Vite 8](https://img.shields.io/badge/Vite-8.3-646CFF?style=for-the-badge&logo=vite&logoColor=white)](https://vite.dev/)
 [![Tailwind CSS 4](https://img.shields.io/badge/Tailwind_CSS-4.3-38BDF8?style=for-the-badge&logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
 [![Framer Motion](https://img.shields.io/badge/Framer_Motion-15.0-818CF8?style=for-the-badge&logo=framer&logoColor=white)](https://www.framer.com/motion/)
@@ -33,13 +34,14 @@ Designed around a deep-space optical-glass spatial HUD, SentinelCore 3D keeps **
 
 ## Core Modules & Capabilities
 
-### 1. Dual-Mode 3D Spatial Engine (`60 FPS WebGL2`)
-- **View A — Real-World 1:50m Sovereign Cyber Threat Globe (`Default`):**
-  - Renders an offline **4096×2048 procedural canvas texture** + **1,518-vertex 3D vector boundary mesh** from Natural Earth 1:50m (`world-atlas/countries-50m.json`) with **zero external CDN/CORS dependencies**.
-  - Isolates **India's sovereign territory (`ISO 356`)** across 14 MultiPolygon rings (peninsular coastline, Gulf of Kutch & Khambhat, Sundarbans, Andaman & Nicobar, and Lakshadweep) with warm-gold/cyan dot-matrix illumination, custom **GLSL Fresnel atmospheric rim-glow**, **real-time UTC solar day/night terminator** lighting, and orbital reconnaissance satellites.
-  - Connects **6 Protected Indian Sovereign Data Centers** (`IN-West Mumbai`, `IN-North Delhi NCR`, `IN-South Bengaluru`, `IN-Central Hyderabad`, `IN-Southeast Chennai`, `IN-East Kolkata`) and **12 Cross-Border Ingress Origins** via animated 3D Bézier `InstancedMesh` packet trails and live 1-click Geo-Block deflection.
-- **View B — Internal 3D Enterprise Network Topology:**
-  - Clicking any Sovereign Hub beacon smoothly transitions into a multi-tier 3D enterprise network (`Sentinel Sovereign AI Core`, `DMZ Gateway`, `WAF / Load Balancer`, `Edge Banking API`, `IAM Vault`, `Microservices Mesh`, `K8s Workers`, `Corporate Endpoints`, and `Encrypted Core DB`).
+### 1. Dual-Mode 3D Spatial Engine (`MapLibre 3D Satellite Globe` + `Three.js Enterprise Topology`)
+- **View A — Real-World Space-to-Street 3D Satellite Globe (`Default`, Zero API Key Required):**
+  - Powered by **MapLibre GL JS (`projection: { type: 'globe' }`)** + **`@deck.gl/mapbox` 3D `ArcLayer`** with a deep-space `#03060C` starfield, atmospheric Fresnel sky halo, and an offline Natural Earth 1:50m (`world-atlas/countries-50m.json`) fallback substrate.
+  - **3 Instant Map Layer Styles:** **Real Satellite** (color-graded Esri World Imagery + tactical boundaries), **Tactical Dark** (Esri Dark Gray Tactical Canvas), and **Hybrid** (Satellite + roads, borders & labels), zoomable smoothly from planetary orbit (`zoom 1.5`) down to **real-world Indian city streets, coastlines & neighborhoods (`zoom 15+`)**.
+  - **Subsea Fiber Corridors & Real-Time Solar Terminator:** Toggleable submarine cable routes landing in **Mumbai** and **Chennai** (`SEA-ME-WE 6`, `2Africa Pearls`, `IMEWE`, `i2i`, `Bay of Bengal Gateway`) with capacity hover cards, plus a live astronomical UTC day/night terminator polygon.
+  - **Live Visitor Geolocation & OSINT IP/Domain Tracer:** Silently maps the analyst's public IP/ISP (`ipwho.is` with 1-click IP privacy mask) to the nearest Indian Sovereign Hub via Haversine distance, resolves any domain via **Cloudflare DNS-over-HTTPS**, flies the 3D globe to the target host, draws a live geodesic trace arc with optical RTT, and feeds real OSINT context into the **AI SOC Copilot**.
+- **View B — Internal 3D Enterprise Network Topology (`Three.js WebGL2`):**
+  - Clicking any Sovereign Hub's **`Enter 3D Internal Topology`** action cleanly releases the globe WebGL context and mounts a multi-tier Three.js 3D enterprise network (`Sentinel Sovereign AI Core`, `DMZ Gateway`, `WAF / Load Balancer`, `Edge Banking API`, `IAM Vault`, `Microservices Mesh`, `K8s Workers`, `Corporate Endpoints`, and `Encrypted Core DB`).
   - Features calibrated `UnrealBloomPass` post-processing, a rotating holographic floor radar sweep, and animated **Emerald Hexagonal Zero-Trust Defense Shield Domes** upon threat neutralization.
 
 ### 2. Live Threat Simulations & Forensic Replay
@@ -112,12 +114,15 @@ sentinelcore-3d/
 │   │   │   ├── labelSprite.ts        # High-DPI 3D callout & telemetry sprites
 │   │   │   ├── nodeBuilders.ts       # Internal 3D enterprise topology meshes & shield domes
 │   │   │   └── shaders.ts            # Custom GLSL Fresnel atmosphere, solar terminator & shield shaders
-│   │   ├── SpatialCanvas.tsx
+│   │   ├── RealWorldGlobe.tsx        # MapLibre GL 3D Satellite Globe + @deck.gl 3D ArcLayer
+│   │   ├── SpatialCanvas.tsx         # Single-context WebGL switcher (View A Globe <-> View B Three.js)
 │   │   ├── packetDissector.ts
 │   │   ├── socEngine.ts
-│   │   └── socEngine.test.ts         # Node native unit & serverless API test suite
+│   │   └── socEngine.test.ts         # Node native unit, OSINT & serverless API test suite
 │   ├── server/
 │   │   └── copilotService.ts         # Shared server-side Gemini AI + deterministic fallback service
+│   ├── services/
+│   │   └── realGeoIntel.ts           # Live Visitor GeoIP, Cloudflare DoH OSINT, Subsea & Solar GeoJSON
 │   ├── store/
 │   │   └── useSocStore.ts            # Centralized Zustand spatial UI, telemetry & SOAR store
 │   ├── types/

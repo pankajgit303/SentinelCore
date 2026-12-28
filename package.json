@@ -16,6 +16,9 @@
     "clean": "node -e \"for (const p of ['dist','server.js']) require('fs').rmSync(p,{recursive:true,force:true})\""
   },
   "dependencies": {
+    "@deck.gl/core": "^10.0.0",
+    "@deck.gl/layers": "^10.0.0",
+    "@deck.gl/mapbox": "^10.0.0",
     "@fontsource-variable/inter": "^5.2.5",
     "@fontsource-variable/jetbrains-mono": "^5.2.5",
     "@fontsource-variable/space-grotesk": "^5.2.5",
@@ -28,6 +31,7 @@
     "express": "^4.21.2",
     "framer-motion": "^15.0.3",
     "lucide-react": "^0.546.0",
+    "maplibre-gl": "^6.23.1",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "three": "^0.188.0",
