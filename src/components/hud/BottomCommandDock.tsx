@@ -31,6 +31,7 @@ export function BottomCommandDock() {
   const restoreBaseline = useSocStore((s) => s.restoreBaseline);
   const selectCameraPreset = useSocStore((s) => s.selectCameraPreset);
   const selectGlobeCameraPreset = useSocStore((s) => s.selectGlobeCameraPreset);
+  const cycleCameraPreset = useSocStore((s) => s.cycleCameraPreset);
 
   if (cinematicMode) return null;
 
@@ -96,10 +97,15 @@ export function BottomCommandDock() {
 
         {/* Section 2: Camera Presets */}
         <div className="flex items-center gap-1 shrink-0">
-          <span className="hidden xl:inline-flex items-center gap-1 pr-1 font-mono text-[9.5px] font-semibold tracking-wider text-slate-400 uppercase">
+          <button
+            type="button"
+            onClick={cycleCameraPreset}
+            title="Cycle 3D Camera Angle"
+            className="inline-flex items-center gap-1 rounded-lg border border-white/[0.08] bg-white/[0.03] px-2 py-1 font-mono text-[9.5px] font-semibold tracking-wider text-slate-300 uppercase transition hover:border-[#38BDF8]/45 hover:text-[#00E5FF]"
+          >
             <Camera className="h-3 w-3 text-[#38BDF8]" />
-            <span>Camera</span>
-          </span>
+            <span className="hidden sm:inline">Camera</span>
+          </button>
 
           {viewMode === 'global'
             ? GLOBE_PRESET_ORDER.map((p) => {

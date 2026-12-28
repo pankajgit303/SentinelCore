@@ -782,9 +782,9 @@ export function computeGlobeFocusPosition(
   const hub = GEO_HUB_MAP[hubId];
   if (!hub) return [0, 7, distance];
   const [x, y, z] = latLonToVector3(hub.lat, hub.lon, distance);
-  const cosY = Math.cos(spinY);
-  const sinY = Math.sin(spinY);
-  const rx = x * cosY + z * sinY;
-  const rz = -x * sinY + z * cosY;
-  return [rx, y * 0.92 + 1.6, rz];
+  const rotated = new THREE.Vector3(x, y * 0.94 + 1.4, z).applyAxisAngle(
+    new THREE.Vector3(0, 1, 0),
+    spinY,
+  );
+  return [rotated.x, rotated.y, rotated.z];
 }

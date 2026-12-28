@@ -39,6 +39,7 @@ export interface SpatialCanvasProps {
   socState: SocState;
   adminPolicy: AdminPolicySettings;
   selectedNodeId: string | null;
+  focusNodeNonce: number;
   selectedGeoHubId: string | null;
   highlightedNodeId?: string | null;
   highlightedHubId?: string | null;
@@ -118,6 +119,7 @@ export function SpatialCanvas({
   socState,
   adminPolicy,
   selectedNodeId,
+  focusNodeNonce,
   selectedGeoHubId,
   highlightedNodeId = null,
   highlightedHubId = null,
@@ -183,20 +185,15 @@ export function SpatialCanvas({
           preset.lon,
           getGlobeResponsiveDistance(preset.distance, w, h),
         );
-        const cosY = Math.cos(globeSpinYRef.current);
-        const sinY = Math.sin(globeSpinYRef.current);
-        rig.flyTo(
-          { x: x * cosY + z * sinY, y, z: -x * sinY + z * cosY },
-          { x: 0, y: 0, z: 0 },
-          3.4,
-        );
+        const worldPos = new THREE.Vector3(x, y, z).applyAxisAngle(_upVec, globeSpinYRef.current);
+        rig.flyTo(worldPos, { x: 0, y: 0, z: 0 }, 4.4);
       }
     } else {
       const preset = CAMERA_PRESETS.overview;
       rig.flyTo(
         { x: preset.position[0], y: preset.position[1], z: preset.position[2] },
         { x: preset.target[0], y: preset.target[1], z: preset.target[2] },
-        3.4,
+        4.4,
       );
     }
   }, [viewMode]);
@@ -208,15 +205,21 @@ export function SpatialCanvas({
     const w = mountRef.current?.clientWidth || window.innerWidth;
     const h = mountRef.current?.clientHeight || window.innerHeight;
     if (globeCameraPreset === 'focus-threat') {
-      const scenarioId = socStateRef.current.activeScenarioId;
-      if (scenarioId) {
-        const sc = ATTACK_SCENARIOS[scenarioId];
+      const state = socStateRef.current;
+      const targetHub =
+        (state.activeScenarioId ? ATTACK_SCENARIOS[state.activeScenarioId].targetHubId : null) ??
+        (state.mitigatedScenarioId
+          ? ATTACK_SCENARIOS[state.mitigatedScenarioId].targetHubId
+          : null) ??
+        selectedGeoHubIdRef.current;
+
+      if (targetHub && GEO_HUB_MAP[targetHub]) {
         const [px, py, pz] = computeGlobeFocusPosition(
-          sc.targetHubId,
+          targetHub,
           globeSpinYRef.current,
-          getGlobeResponsiveDistance(28.0, w, h),
+          getGlobeResponsiveDistance(22.0, w, h),
         );
-        rig.flyTo({ x: px, y: py, z: pz }, { x: 0, y: 0, z: 0 }, 3.5);
+        rig.flyTo({ x: px, y: py, z: pz }, { x: 0, y: 0, z: 0 }, 4.6);
         return;
       }
     }
@@ -226,13 +229,8 @@ export function SpatialCanvas({
       preset.lon,
       getGlobeResponsiveDistance(preset.distance, w, h),
     );
-    const cosY = Math.cos(globeSpinYRef.current);
-    const sinY = Math.sin(globeSpinYRef.current);
-    rig.flyTo(
-      { x: x * cosY + z * sinY, y, z: -x * sinY + z * cosY },
-      { x: 0, y: 0, z: 0 },
-      3.4,
-    );
+    const worldPos = new THREE.Vector3(x, y, z).applyAxisAngle(_upVec, globeSpinYRef.current);
+    rig.flyTo(worldPos, { x: 0, y: 0, z: 0 }, 4.6);
   }, [globeCameraPreset, globeCameraNonce]);
 
   // Focus specific Geo Hub when selected from rails, logs, timeline, or Command Palette
@@ -244,9 +242,9 @@ export function SpatialCanvas({
     const [px, py, pz] = computeGlobeFocusPosition(
       focusGeoHubId,
       globeSpinYRef.current,
-      getGlobeResponsiveDistance(27.5, w, h),
+      getGlobeResponsiveDistance(24.5, w, h),
     );
-    rig.flyTo({ x: px, y: py, z: pz }, { x: 0, y: 0, z: 0 }, 3.6);
+    rig.flyTo({ x: px, y: py, z: pz }, { x: 0, y: 0, z: 0 }, 4.6);
   }, [focusGeoHubId, focusGeoNonce]);
 
   // Internal Topology camera presets
@@ -254,22 +252,28 @@ export function SpatialCanvas({
     const rig = cameraRigRef.current;
     if (!rig || viewModeRef.current !== 'topology' || cameraPresetNonce === 0) return;
     if (cameraPreset === 'focus-threat') {
-      const scenarioId = socStateRef.current.activeScenarioId;
-      if (scenarioId) {
-        const entryId = ATTACK_SCENARIOS[scenarioId].entryNodeId;
-        const targetNode = socStateRef.current.nodes.find((n) => n.id === entryId);
+      const state = socStateRef.current;
+      const focusId =
+        (state.activeScenarioId ? ATTACK_SCENARIOS[state.activeScenarioId].entryNodeId : null) ??
+        (state.mitigatedScenarioId
+          ? ATTACK_SCENARIOS[state.mitigatedScenarioId].entryNodeId
+          : null) ??
+        selectedNodeIdRef.current;
+
+      if (focusId) {
+        const targetNode = state.nodes.find((n) => n.id === focusId);
         if (targetNode) {
           const [x, y, z] = targetNode.position;
           const radialLen = Math.hypot(x, z);
           if (radialLen < 0.5) {
-            rig.flyTo({ x: 0, y: 8.8, z: 14.5 }, { x, y, z }, 3.5);
+            rig.flyTo({ x: 0, y: 8.8, z: 14.5 }, { x, y, z }, 4.6);
           } else {
             const ux = x / radialLen;
             const uz = z / radialLen;
             rig.flyTo(
               { x: x + ux * 8.6 - uz * 3.4, y: y + 6.6, z: z + uz * 8.6 + ux * 3.4 },
               { x, y, z },
-              3.5,
+              4.6,
             );
           }
           return;
@@ -280,20 +284,22 @@ export function SpatialCanvas({
     rig.flyTo(
       { x: preset.position[0], y: preset.position[1], z: preset.position[2] },
       { x: preset.target[0], y: preset.target[1], z: preset.target[2] },
-      3.4,
+      4.6,
     );
   }, [cameraPreset, cameraPresetNonce]);
 
-  // Focus internal node when selected in Topology view
+  // Focus internal node ONLY when explicitly clicked by user (focusNodeNonce > 0)
   useEffect(() => {
     const rig = cameraRigRef.current;
-    if (!rig || !selectedNodeId || viewModeRef.current !== 'topology') return;
+    if (!rig || !selectedNodeId || focusNodeNonce === 0 || viewModeRef.current !== 'topology') {
+      return;
+    }
     const node = socStateRef.current.nodes.find((n) => n.id === selectedNodeId);
     if (!node) return;
     const [x, y, z] = node.position;
     const radialLen = Math.hypot(x, z);
     if (radialLen < 0.5) {
-      rig.flyTo({ x: 0, y: 8.2, z: 13.5 }, { x, y, z }, 3.4);
+      rig.flyTo({ x: 0, y: 8.2, z: 13.5 }, { x, y, z }, 4.6);
       return;
     }
     const ux = x / radialLen;
@@ -301,9 +307,9 @@ export function SpatialCanvas({
     rig.flyTo(
       { x: x + ux * 7.6 - uz * 2.8, y: y + 5.8, z: z + uz * 7.6 + ux * 2.8 },
       { x, y, z },
-      3.4,
+      4.6,
     );
-  }, [selectedNodeId]);
+  }, [selectedNodeId, focusNodeNonce]);
 
   useEffect(() => {
     const container = mountRef.current;

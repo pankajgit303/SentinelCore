@@ -85,6 +85,7 @@ export interface SocStore {
 
   // 3D selection & camera targets
   selectedNodeId: string | null;
+  focusNodeNonce: number;
   selectedGeoHubId: string | null;
   focusGeoHubId: string | null;
   focusGeoNonce: number;
@@ -123,6 +124,7 @@ export interface SocStore {
 
   selectCameraPreset: (preset: CameraPresetId) => void;
   selectGlobeCameraPreset: (preset: GlobeCameraPresetId) => void;
+  cycleCameraPreset: () => void;
   selectNode: (nodeId: string | null) => void;
   focusGeoHub: (hubId: string) => void;
   drillDownDataCenter: (hubId: string) => void;
@@ -157,6 +159,7 @@ export const useSocStore = create<SocStore>((set, get) => ({
   inspectedEvent: null,
 
   selectedNodeId: 'sentinel-core',
+  focusNodeNonce: 0,
   selectedGeoHubId: 'dc-eu-central',
   focusGeoHubId: null,
   focusGeoNonce: 0,
@@ -330,10 +333,32 @@ export const useSocStore = create<SocStore>((set, get) => ({
     }));
   },
 
+  cycleCameraPreset: () => {
+    const s = get();
+    if (s.viewMode === 'global') {
+      const order: GlobeCameraPresetId[] = [
+        'global-orbit',
+        'americas',
+        'emea',
+        'apac',
+        'focus-threat',
+      ];
+      const idx = order.indexOf(s.globeCameraPreset);
+      const next = order[(idx + 1) % order.length];
+      s.selectGlobeCameraPreset(next);
+    } else {
+      const order: CameraPresetId[] = ['overview', 'dmz', 'vault', 'focus-threat'];
+      const idx = order.indexOf(s.cameraPreset);
+      const next = order[(idx + 1) % order.length];
+      s.selectCameraPreset(next);
+    }
+  },
+
   selectNode: (nodeId) => {
     socAudio.playClick();
     set((s) => ({
       selectedNodeId: nodeId,
+      focusNodeNonce: nodeId ? s.focusNodeNonce + 1 : s.focusNodeNonce,
       leftRailTab: nodeId ? 'inspector' : s.leftRailTab,
       leftRailOpen:
         nodeId && typeof window !== 'undefined' && window.innerWidth >= 1024

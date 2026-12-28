@@ -39,6 +39,7 @@ export default function App() {
   const adminPolicy = useSocStore((s) => s.adminPolicy);
   const cinematicMode = useSocStore((s) => s.cinematicMode);
   const selectedNodeId = useSocStore((s) => s.selectedNodeId);
+  const focusNodeNonce = useSocStore((s) => s.focusNodeNonce);
   const selectedGeoHubId = useSocStore((s) => s.selectedGeoHubId);
   const focusGeoHubId = useSocStore((s) => s.focusGeoHubId);
   const focusGeoNonce = useSocStore((s) => s.focusGeoNonce);
@@ -227,6 +228,7 @@ export default function App() {
         socState={socState}
         adminPolicy={adminPolicy}
         selectedNodeId={selectedNodeId}
+        focusNodeNonce={focusNodeNonce}
         selectedGeoHubId={selectedGeoHubId}
         highlightedNodeId={replayEvent?.nodeId ?? null}
         highlightedHubId={replayEvent?.hubId ?? null}

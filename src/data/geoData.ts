@@ -217,9 +217,9 @@ export const GLOBE_CAMERA_PRESETS: Record<
   GlobeCameraPresetId,
   { label: string; lat: number; lon: number; distance: number }
 > = {
-  'global-orbit': { label: 'Global Orbit', lat: 22, lon: 30, distance: 36.0 },
-  americas: { label: 'Americas', lat: 24, lon: -88, distance: 30.5 },
-  emea: { label: 'EMEA', lat: 36, lon: 18, distance: 29.5 },
-  apac: { label: 'APAC', lat: 18, lon: 112, distance: 30.5 },
-  'focus-threat': { label: 'Focus Threat', lat: 42, lon: 15, distance: 27.5 },
+  'global-orbit': { label: 'Global Orbit', lat: 20, lon: 20, distance: 37.0 },
+  americas: { label: 'Americas', lat: 25, lon: -92, distance: 25.0 },
+  emea: { label: 'EMEA', lat: 40, lon: 16, distance: 24.5 },
+  apac: { label: 'APAC', lat: 18, lon: 114, distance: 25.0 },
+  'focus-threat': { label: 'Focus Threat', lat: 38, lon: 14, distance: 22.0 },
 };
