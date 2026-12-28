@@ -1,21 +1,28 @@
 {
-  "name": "react-example",
+  "name": "sentinelcore-3d",
   "private": true,
-  "version": "0.0.0",
+  "version": "2.0.0",
+  "description": "SentinelCore 3D — real-world 3D cyber threat map, tactical spatial SOC command center and AI SOC Copilot.",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
-    "start": "node server.ts",
-    "build": "vite build",
+    "build": "vite build && esbuild server.ts --bundle --platform=node --format=esm --packages=external --outfile=server.js --log-level=warning",
+    "start": "node server.js",
     "preview": "vite preview",
-    "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "lint": "tsc --noEmit",
+    "test": "tsx --test src/engine/socEngine.test.ts",
+    "clean": "node -e \"for (const p of ['dist','server.js']) require('fs').rmSync(p,{recursive:true,force:true})\""
   },
   "dependencies": {
+    "@fontsource-variable/inter": "^5.2.5",
+    "@fontsource-variable/jetbrains-mono": "^5.2.5",
+    "@fontsource-variable/space-grotesk": "^5.2.5",
     "@google/genai": "^2.4.0",
     "@tailwindcss/vite": "^4.3.3",
     "@types/three": "^0.188.0",
     "@vitejs/plugin-react": "^6.1.1",
+    "d3-geo": "^3.1.1",
     "dotenv": "^17.2.3",
     "express": "^4.21.2",
     "framer-motion": "^15.0.3",
@@ -23,17 +30,24 @@
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "three": "^0.188.0",
-    "vite": "^8.3.0"
+    "topojson-client": "^3.1.0",
+    "vite": "^8.3.0",
+    "world-atlas": "^2.0.2",
+    "zustand": "^5.0.3"
   },
   "devDependencies": {
+    "@types/d3-geo": "^3.1.0",
+    "@types/express": "^4.17.21",
+    "@types/geojson": "^7946.0.16",
     "@types/node": "^22.14.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "@types/topojson-client": "^3.1.5",
+    "@types/topojson-specification": "^1.0.5",
     "autoprefixer": "^10.4.21",
-    "esbuild": "^0.25.0",
+    "esbuild": "^0.28.0",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
-    "typescript": "^7.0.2",
-    "@types/express": "^4.17.21"
+    "typescript": "^7.0.2"
   }
 }

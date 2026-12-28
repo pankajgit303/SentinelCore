@@ -17,6 +17,8 @@ export interface AdminPolicySettings {
   showRadarSweep: boolean;
   packetDensity: number; // 0.4 to 1.8
   demoAutopilot: boolean;
+  ambientSoundscape: boolean;
+  blockedCountries: string[]; // ISO-3166 alpha-2 codes blocked at the perimeter
 }
 
 export type NodeLayer = 'core' | 'dmz' | 'internal';
@@ -69,6 +71,7 @@ export interface GeoHub {
   shortName: string;
   city: string;
   countryCode: string;
+  country: string;
   region: 'Americas' | 'EMEA' | 'APAC';
   lat: number;
   lon: number;
@@ -90,6 +93,8 @@ export type ScenarioId =
   | 'credential-stuffing'
   | 'ransomware'
   | 'data-exfiltration'
+  | 'phishing'
+  | 'script-exec'
   | 'false-positive';
 
 export type ThreatLevel = 'NOMINAL' | 'ELEVATED' | 'CRITICAL BREACH';
@@ -111,8 +116,17 @@ export interface PlaybookAction {
 export interface ThreatIoc {
   label: string;
   value: string;
-  category: 'ip' | 'hash' | 'port' | 'mitre' | 'vector' | 'asn';
+  category: 'ip' | 'hash' | 'port' | 'mitre' | 'vector' | 'asn' | 'cve';
 }
+
+export type PayloadSignature =
+  | 'syn-flood'
+  | 'credential-spray'
+  | 'smb-psexec'
+  | 'c2-exfil'
+  | 'phishing-macro'
+  | 'powershell-c2'
+  | 'benign-cdn';
 
 export interface AttackScenario {
   id: ScenarioId;
@@ -120,6 +134,8 @@ export interface AttackScenario {
   shortName: string;
   mitreId: string;
   mitreTactic: string;
+  techniqueIds: string[];
+  cve?: string;
   severity: 'warning' | 'critical';
   cvss: number;
   entryNodeId: string;
@@ -134,6 +150,8 @@ export interface AttackScenario {
   killChainStage: 1 | 2 | 3 | 4;
   attackerIp: string;
   targetPort: number;
+  protocol: 'TCP' | 'UDP';
+  payloadSignature: PayloadSignature;
   sha256: string;
   isFalsePositive: boolean;
   recommendedPlaybook: PlaybookId;
@@ -175,6 +193,20 @@ export interface SiemEvent {
   cvss: number;
   mitreId: string;
   message: string;
+  scenarioId?: ScenarioId;
+}
+
+export type TimelineEventKind = 'recon' | 'detect' | 'hop' | 'ioc' | 'escalate' | 'contain' | 'block';
+
+export interface TimelineEvent {
+  id: string;
+  offsetSec: number; // seconds relative to detection (negative = retro-hunted pre-detection activity)
+  phase: KillChainPhaseId;
+  kind: TimelineEventKind;
+  title: string;
+  detail: string;
+  nodeId?: string;
+  hubId?: string;
 }
 
 export interface CopilotAnalysis {
@@ -187,6 +219,7 @@ export interface CopilotAnalysis {
   targetDataCenter: string;
   iocs: ThreatIoc[];
   recommendedPlaybook: PlaybookId;
+  reasoningTrace: string[];
 }
 
 export interface CopilotChatMessage {
@@ -208,7 +241,7 @@ export interface IncidentReport {
   sourceAsn: string;
   targetDataCenter: string;
   actionTaken: string;
-  outcome: 'MITIGATED' | 'DISMISSED_FALSE_POSITIVE' | 'INCORRECT_CONTAINMENT';
+  outcome: 'MITIGATED' | 'DISMISSED_FALSE_POSITIVE' | 'INCORRECT_CONTAINMENT' | 'ACTIVE_INVESTIGATION';
   analystAssessment: string;
   affectedNodes: string[];
   iocs: ThreatIoc[];
@@ -216,6 +249,7 @@ export interface IncidentReport {
   mttrSeconds: number;
   executiveAnalysis: string;
   recentLogs: SiemEvent[];
+  timeline: TimelineEvent[];
 }
 
 export interface TelemetrySparklines {
@@ -244,6 +278,7 @@ export interface SocState {
   threatLevel: ThreatLevel;
   activeScenarioId: ScenarioId | null;
   mitigatedScenarioId: ScenarioId | null;
+  resolvedScenarioIds: ScenarioId[];
   attackStartedAtMs: number | null;
   killChainStep: number; // 0 = idle, 1..4 = active phases, 5 = contained
   mitigationEventNonce: number;
@@ -254,6 +289,9 @@ export interface SocState {
   severedLinkIds: string[];
   siemEvents: SiemEvent[];
   metrics: TelemetryMetrics;
+  timeline: TimelineEvent[];
+  timelineScenarioId: ScenarioId | null;
+  geoBlockedOrigin: boolean;
   lastIncidentReport: IncidentReport | null;
 }
 
@@ -262,4 +300,11 @@ export interface HoverNodeInfo {
   id: string;
   screenX: number;
   screenY: number;
+}
+
+export interface CameraTelemetry {
+  lat: number;
+  lon: number;
+  altitudeKm: number;
+  fps: number;
 }

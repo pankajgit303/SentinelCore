@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { TopologyNode } from '../types/soc';
+import type { TopologyNode } from '../../types/soc';
 import { createMicroLabelSprite } from './labelSprite';
 import { createShieldDomeMaterial, createWarningDomeMaterial } from './shaders';
 
@@ -28,7 +28,7 @@ export interface NodeRig {
 }
 
 export const STATUS_COLORS = {
-  healthy: new THREE.Color('#00F0FF'),
+  healthy: new THREE.Color('#00E5FF'),
   shielded: new THREE.Color('#10B981'),
   warning: new THREE.Color('#F59E0B'),
   critical: new THREE.Color('#FF2A55'),
@@ -76,22 +76,23 @@ export function buildProceduralNodeRig(node: TopologyNode, index: number): NodeR
   let spinCore: THREE.Object3D | undefined;
   let outerCage: THREE.Object3D | undefined;
 
-  const darkMetal = createChassisMat('#111A30', 0.32, 0.86);
-  const matteSlate = createChassisMat('#18223A', 0.68, 0.45);
-  // Controlled emissive intensity so UnrealBloomPass (threshold 0.72) preserves crisp geometry & wireframe lines
-  const coreGlow = createAccentEmissiveMat('#00F0FF', node.kind === 'neural-core' ? 0.95 : 1.15);
-  const wireMat = createWireMat('#00F0FF', node.kind === 'neural-core' ? 0.68 : 0.45);
+  const darkMetal = createChassisMat('#0D1526', 0.32, 0.86);
+  const matteSlate = createChassisMat('#162038', 0.68, 0.45);
+  // Controlled emissive intensity so UnrealBloomPass (threshold 0.75, strength 0.48, radius 0.42)
+  // keeps the Central Neural Core razor-sharp, layered, and geometric — never blown out
+  const coreGlow = createAccentEmissiveMat('#00E5FF', node.kind === 'neural-core' ? 0.62 : 1.02);
+  const wireMat = createWireMat('#00E5FF', node.kind === 'neural-core' ? 0.72 : 0.44);
   emissiveMaterials.push(coreGlow);
   wireframeMaterials.push(wireMat);
 
   if (node.kind === 'neural-core') {
     // 1. Crisp multi-layered counter-rotating geodesic icosahedron (dark faceted obsidian core + sharp wireframe)
     const neuralFacetMat = new THREE.MeshStandardMaterial({
-      color: '#0A2540',
-      emissive: '#00C8E6',
-      emissiveIntensity: 0.48,
-      roughness: 0.28,
-      metalness: 0.72,
+      color: '#040E1C',
+      emissive: '#0088A8',
+      emissiveIntensity: 0.2,
+      roughness: 0.44,
+      metalness: 0.62,
       flatShading: true,
     });
     emissiveMaterials.push(neuralFacetMat);
