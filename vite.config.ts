@@ -1,34 +1,55 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import fs from 'node:fs';
+import 'dotenv/config';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
+import analyzeHandler from './api/copilot/analyze.js';
+import chatHandler from './api/copilot/chat.js';
+import healthHandler from './api/health.js';
 
 const rootDir = import.meta.dirname;
 
+/**
+ * Mirrors Vercel Serverless Functions (`/api/*`) inside `vite` and `vite preview`
+ * so local static previews have 100% parity with Vercel deployments (zero 404 console errors).
+ */
+function sentinelCopilotApiPlugin(): Plugin {
+  const attachMiddleware = (middlewares: {
+    use: (fn: (req: IncomingMessage, res: ServerResponse, next: () => void) => void) => void;
+  }) => {
+    middlewares.use((req, res, next) => {
+      const pathname = req.url?.split('?')[0];
+      if (pathname === '/api/health') {
+        healthHandler(req, res);
+        return;
+      }
+      if (pathname === '/api/copilot/analyze') {
+        void analyzeHandler(req, res);
+        return;
+      }
+      if (pathname === '/api/copilot/chat') {
+        void chatHandler(req, res);
+        return;
+      }
+      next();
+    });
+  };
+
+  return {
+    name: 'sentinelcore-copilot-api',
+    configureServer(server) {
+      attachMiddleware(server.middlewares);
+    },
+    configurePreviewServer(server) {
+      attachMiddleware(server.middlewares);
+    },
+  };
+}
+
 export default defineConfig(() => {
   return {
-    plugins: [
-      react(),
-      tailwindcss(),
-      // Copies src/assets into dist/ so root-relative URLs like
-      // "/src/assets/images/..." still resolve in production builds.
-      {
-        name: 'copy-unbundled-src-assets',
-        apply: 'build',
-        closeBundle(error?: Error): void {
-          if (error) {
-            return;
-          }
-          const distDir = path.resolve(rootDir, 'dist');
-          const srcAssets = path.resolve(rootDir, 'src/assets');
-          const distAssets = path.resolve(distDir, 'src/assets');
-          if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
-            fs.cpSync(srcAssets, distAssets, { recursive: true, force: true });
-          }
-        },
-      },
-    ],
+    plugins: [react(), tailwindcss(), sentinelCopilotApiPlugin()],
     build: {
       chunkSizeWarningLimit: 1100,
       rolldownOptions: {
@@ -62,8 +83,6 @@ export default defineConfig(() => {
       },
     },
     server: {
-      // HMR is disabled in AI Studio via DISABLE_HMR env var.
-      // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
     },

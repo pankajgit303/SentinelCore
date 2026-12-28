@@ -18,6 +18,10 @@ import {
   EARTH_TEXTURE_WIDTH,
   extractIndiaSovereignRings,
 } from './three/earthTexture';
+import analyzeHandler from '../../api/copilot/analyze.js';
+import chatHandler from '../../api/copilot/chat.js';
+import healthHandler from '../../api/health.js';
+import type { ServerlessRequest, ServerlessResponse } from '../server/copilotService.js';
 import {
   buildLiveIncidentReport,
   buildLocalCopilotReply,
@@ -203,4 +207,67 @@ test('India sovereign coastline uses high-precision Natural Earth countries-50m.
     totalVertices >= 1400,
     `Expected >= 1400 coastline/boundary vertices from countries-50m.json, got ${totalVertices}`,
   );
+});
+
+test('Vercel serverless API handlers (/api/health, /api/copilot/analyze, /api/copilot/chat) return HTTP 200 with deterministic offline fallback', async () => {
+  const prevKey = process.env.GEMINI_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+
+  function createMockRes() {
+    let statusCode = 200;
+    let jsonPayload: unknown = null;
+    const headers = new Map<string, string>();
+    const res = {
+      setHeader(k: string, v: string) {
+        headers.set(k.toLowerCase(), v);
+      },
+      status(code: number) {
+        statusCode = code;
+        return res;
+      },
+      json(payload: unknown) {
+        jsonPayload = payload;
+      },
+      end(raw?: string) {
+        if (raw && jsonPayload === null) {
+          jsonPayload = JSON.parse(raw);
+        }
+      },
+    } as unknown as ServerlessResponse;
+    return { res, getStatus: () => statusCode, getJson: () => jsonPayload };
+  }
+
+  try {
+    const health = createMockRes();
+    healthHandler({ method: 'GET' } as ServerlessRequest, health.res);
+    assert.equal(health.getStatus(), 200);
+    assert.equal((health.getJson() as { status: string }).status, 'ok');
+
+    const analyze = createMockRes();
+    await analyzeHandler(
+      { method: 'POST', body: { scenarioId: 'ddos' } } as ServerlessRequest,
+      analyze.res,
+    );
+    assert.equal(analyze.getStatus(), 200);
+    assert.equal(
+      (analyze.getJson() as { engine: string }).engine,
+      'sentinel-local-engine',
+    );
+
+    const baseState = createInitialSocState('2026-12-28T12:30:00.000Z');
+    const chat = createMockRes();
+    await chatHandler(
+      {
+        method: 'POST',
+        body: { question: 'Summarize CERT-In 6h SLA status', state: baseState },
+      } as ServerlessRequest,
+      chat.res,
+    );
+    assert.equal(chat.getStatus(), 200);
+    assert.ok((chat.getJson() as { reply: string }).reply.length > 20);
+  } finally {
+    if (prevKey !== undefined) {
+      process.env.GEMINI_API_KEY = prevKey;
+    }
+  }
 });

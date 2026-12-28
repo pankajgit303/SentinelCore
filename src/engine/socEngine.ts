@@ -1,5 +1,5 @@
-import { DATA_CENTERS, GEO_HUB_MAP } from '../data/geoData';
-import { ATTACK_SCENARIOS, INITIAL_TOPOLOGY_NODES, PLAYBOOK_ACTIONS } from '../data/topology';
+import { DATA_CENTERS, GEO_HUB_MAP } from '../data/geoData.js';
+import { ATTACK_SCENARIOS, INITIAL_TOPOLOGY_NODES, PLAYBOOK_ACTIONS } from '../data/topology.js';
 import type {
   AttackScenario,
   CopilotAnalysis,
@@ -14,8 +14,8 @@ import type {
   TelemetrySparklines,
   TimelineEvent,
   TopologyNode,
-} from '../types/soc';
-import { formatIST, formatISTFull } from '../utils/timeUtils';
+} from '../types/soc.js';
+import { formatIST, formatISTFull } from '../utils/timeUtils.js';
 
 const BASELINE_PACKETS_PER_SEC = 16420;
 const BASELINE_TRAFFIC_GBPS = 14.2;
