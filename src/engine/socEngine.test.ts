@@ -14,6 +14,11 @@ import { SCENARIO_LIST } from '../data/topology';
 import { formatCertInSlaCountdown, formatIST } from '../utils/timeUtils';
 import { dissectEvent } from './packetDissector';
 import {
+  EARTH_TEXTURE_HEIGHT,
+  EARTH_TEXTURE_WIDTH,
+  extractIndiaSovereignRings,
+} from './three/earthTexture';
+import {
   buildLiveIncidentReport,
   buildLocalCopilotReply,
   buildLocalThreatAnalysis,
@@ -179,4 +184,23 @@ test('packetDissector and MITRE matrix include T1071 Subsea C2 Beacon and Indian
 
   const reset = restoreBaseline(ticked, '2026-12-28T12:32:00.000Z');
   assert.equal(reset.killChainStep, 0);
+});
+
+test('India sovereign coastline uses high-precision Natural Earth countries-50m.json MultiPolygon geometry', () => {
+  assert.equal(EARTH_TEXTURE_WIDTH, 4096);
+  assert.equal(EARTH_TEXTURE_HEIGHT, 2048);
+
+  const rings = extractIndiaSovereignRings();
+  const totalVertices = rings.reduce((sum, r) => sum + r.length, 0);
+
+  // countries-50m.json provides 14 MultiPolygon rings (~1,518 vertices including Andaman & Nicobar / Lakshadweep),
+  // vs countries-110m.json which only had 1 coarse ring (< 120 vertices).
+  assert.ok(
+    rings.length >= 10,
+    `Expected >= 10 MultiPolygon rings for India in countries-50m.json, got ${rings.length}`,
+  );
+  assert.ok(
+    totalVertices >= 1400,
+    `Expected >= 1400 coastline/boundary vertices from countries-50m.json, got ${totalVertices}`,
+  );
 });

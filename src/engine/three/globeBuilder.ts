@@ -13,7 +13,7 @@ import {
   ORIGIN_HUBS,
 } from '../../data/geoData';
 import type { AttackScenario, GeoHub } from '../../types/soc';
-import { createRealWorldEarthTexture } from './earthTexture';
+import { createRealWorldEarthTexture, extractIndiaSovereignRings } from './earthTexture';
 import { createCalloutSprite, createMicroLabelSprite } from './labelSprite';
 import {
   createArcTrailMaterial,
@@ -137,11 +137,44 @@ export function buildGlobeWorld(maxAnisotropy: number): GlobeWorldRig {
   spinGroup.rotation.y = 0;
   root.add(spinGroup);
 
-  // 1. Real-World 2048x1024 Earth Sphere from world-atlas Natural Earth coastlines + Day/Night Terminator Shader
+  // 1. Real-World 4096x2048 Earth Sphere from world-atlas/countries-50m.json + Day/Night Terminator Shader
   const earthTexture = createRealWorldEarthTexture(maxAnisotropy);
   const earthMat = createEarthMaterial(earthTexture);
-  const earthMesh = new THREE.Mesh(new THREE.SphereGeometry(GLOBE_RADIUS, 72, 54), earthMat);
+  const earthMesh = new THREE.Mesh(new THREE.SphereGeometry(GLOBE_RADIUS, 112, 84), earthMat);
   spinGroup.add(earthMesh);
+
+  // 1b. High-Precision 3D Vector Sovereign India Coastline & Boundary (1:50m MultiPolygon · 1,518 vertices)
+  const indiaRings = extractIndiaSovereignRings();
+  if (indiaRings.length > 0) {
+    const segPositions: number[] = [];
+    const boundaryRadius = GLOBE_RADIUS * 1.0022;
+    for (const ring of indiaRings) {
+      for (let i = 0; i < ring.length - 1; i++) {
+        const [lonA, latA] = ring[i];
+        const [lonB, latB] = ring[i + 1];
+        const [ax, ay, az] = latLonToVector3(latA, lonA, boundaryRadius);
+        const [bx, by, bz] = latLonToVector3(latB, lonB, boundaryRadius);
+        segPositions.push(ax, ay, az, bx, by, bz);
+      }
+    }
+    if (segPositions.length > 0) {
+      const sovereignGeo = new THREE.BufferGeometry();
+      sovereignGeo.setAttribute(
+        'position',
+        new THREE.Float32BufferAttribute(segPositions, 3),
+      );
+      const sovereignMat = new THREE.LineBasicMaterial({
+        color: '#A5F3FC',
+        transparent: true,
+        opacity: 0.78,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const sovereignBoundary = new THREE.LineSegments(sovereignGeo, sovereignMat);
+      sovereignBoundary.renderOrder = 2;
+      spinGroup.add(sovereignBoundary);
+    }
+  }
 
   // 2. Subtle Orbital Geodesic Wireframe Grid
   const orbitalShell = new THREE.Mesh(

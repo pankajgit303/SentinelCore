@@ -30,7 +30,7 @@ export default defineConfig(() => {
       },
     ],
     build: {
-      chunkSizeWarningLimit: 850,
+      chunkSizeWarningLimit: 1100,
       rolldownOptions: {
         output: {
           codeSplitting: {
