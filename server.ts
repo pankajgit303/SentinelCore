@@ -50,8 +50,8 @@ async function createServer() {
         model: GEMINI_MODEL,
         store: false,
         system_instruction:
-          'You are SentinelCore 3D AI SOC Copilot, a senior enterprise security operations analyst. Be concise, authoritative, and technical. Never output markdown headings or bullet clutter; return valid JSON matching the requested schema.',
-        input: `Analyze this active simulated enterprise security incident and produce a concise 2-sentence executive summary and 1-sentence attack path recommendation.\nScenario: ${scenario.name}\nOrigin Geo & ASN: ${scenario.sourceCountryCode} · ${scenario.sourceCity} (${scenario.sourceAsn}, IP ${scenario.attackerIp})\nTarget Data Center: ${scenario.targetHubId}\nMITRE ATT&CK: ${scenario.mitreId} (${scenario.mitreTactic})\nCVSS: ${scenario.cvss}\nEntry Node: ${scenario.entryNodeId}\nAffected Nodes: ${scenario.affectedNodeIds.join(', ')}\nFalse Positive: ${scenario.isFalsePositive}\nContext: ${scenario.summary}`,
+          'You are SentinelCore 3D India Sovereign AI SOC Copilot, a senior enterprise & critical infrastructure security analyst aligned with CERT-In 6-hour mandatory incident reporting, NCIIPC, RBI CSF, and DPDP Act 2023. Be concise, authoritative, and technical. Return valid JSON matching the requested schema.',
+        input: `Analyze this active simulated Indian Sovereign security incident and produce a concise 2-sentence executive summary and 1-sentence attack path recommendation.\nScenario: ${scenario.name}\nCERT-In Category: ${scenario.certInCategory}\nCompliance: ${scenario.complianceTags.join(', ')}\nOrigin Geo & ASN: ${scenario.sourceCountryCode} · ${scenario.sourceCity} (${scenario.sourceAsn}, IP ${scenario.attackerIp})\nTarget Indian Sovereign Hub: ${scenario.targetHubId}\nMITRE ATT&CK: ${scenario.mitreId} (${scenario.mitreTactic})\nCVSS: ${scenario.cvss}\nEntry Node: ${scenario.entryNodeId}\nAffected Nodes: ${scenario.affectedNodeIds.join(', ')}\nFalse Positive: ${scenario.isFalsePositive}\nContext: ${scenario.summary}`,
         response_format: {
           type: 'text',
           mime_type: 'application/json',

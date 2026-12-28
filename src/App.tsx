@@ -28,9 +28,9 @@ function shouldSkipPreloader(): boolean {
 export default function App() {
   const [booting, setBooting] = useState<boolean>(() => !shouldSkipPreloader());
   const [telemetry, setTelemetry] = useState<CameraTelemetry>({
-    lat: 22.0,
-    lon: 30.0,
-    altitudeKm: 16565,
+    lat: 21.5,
+    lon: 79.0,
+    altitudeKm: 8409,
     fps: 60,
   });
 
@@ -97,6 +97,17 @@ export default function App() {
     }, 4500);
     return () => window.clearTimeout(timer);
   }, [adminPolicy.autonomousMitigation, socState.activeScenarioId, executePlaybook]);
+
+  // Sovereign Data Localization Lock: auto-intercepts & shields cross-border exfiltration arcs
+  useEffect(() => {
+    if (!adminPolicy.dataLocalizationLock || !socState.activeScenarioId) return;
+    const scenario = ATTACK_SCENARIOS[socState.activeScenarioId];
+    if (!scenario.isOutboundExfiltration || scenario.isFalsePositive) return;
+    const timer = window.setTimeout(() => {
+      executePlaybook('deploy-shield');
+    }, 3200);
+    return () => window.clearTimeout(timer);
+  }, [adminPolicy.dataLocalizationLock, socState.activeScenarioId, executePlaybook]);
 
   // Demo Autopilot Mode (cycles realistic global threats & AI mitigations every 12s)
   useEffect(() => {

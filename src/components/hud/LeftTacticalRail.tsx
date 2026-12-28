@@ -78,7 +78,7 @@ export function LeftTacticalRail() {
           <button
             type="button"
             onClick={() => openToTab('intel')}
-            title="Expand Geo Threat Intel"
+            title="Expand Sovereign Hubs & Origins"
             className={`flex h-8 w-8 items-center justify-center rounded-lg border transition ${
               leftRailTab === 'intel'
                 ? 'border-[#38BDF8]/45 bg-[#38BDF8]/16 text-[#00E5FF]'
@@ -91,7 +91,7 @@ export function LeftTacticalRail() {
           <button
             type="button"
             onClick={() => openToTab('siem')}
-            title="Expand Live SIEM & Packet Stream"
+            title="Expand Live IST SIEM & Packet Stream"
             className={`relative flex h-8 w-8 items-center justify-center rounded-lg border transition ${
               leftRailTab === 'siem'
                 ? 'border-[#38BDF8]/45 bg-[#38BDF8]/16 text-[#00E5FF]'
@@ -107,7 +107,7 @@ export function LeftTacticalRail() {
           <button
             type="button"
             onClick={() => openToTab('inspector')}
-            title="Expand Asset Telemetry Inspector"
+            title="Expand Sovereign Asset Inspector"
             className={`flex h-8 w-8 items-center justify-center rounded-lg border transition ${
               leftRailTab === 'inspector'
                 ? 'border-[#38BDF8]/45 bg-[#38BDF8]/16 text-[#00E5FF]'
@@ -126,8 +126,18 @@ export function LeftTacticalRail() {
             key="left-rail-expanded"
             data-testid="left-tactical-rail"
             initial={{ opacity: 0, x: -24, scale: 0.98 }}
-            animate={{ opacity: 1, x: 0, scale: 1, transition: { type: 'spring', stiffness: 380, damping: 34 } }}
-            exit={{ opacity: 0, x: -20, scale: 0.98, transition: { duration: 0.16, ease: 'easeIn' } }}
+            animate={{
+              opacity: 1,
+              x: 0,
+              scale: 1,
+              transition: { type: 'spring', stiffness: 380, damping: 34 },
+            }}
+            exit={{
+              opacity: 0,
+              x: -20,
+              scale: 0.98,
+              transition: { duration: 0.16, ease: 'easeIn' },
+            }}
             className="optical-glass tactical-brackets fixed top-[66px] bottom-[98px] left-3 z-35 lg:z-20 flex w-[310px] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-xl"
           >
             {/* Header & Tab Switcher */}
@@ -135,8 +145,8 @@ export function LeftTacticalRail() {
               <div className="flex items-center gap-1 rounded-lg bg-[#03060C]/70 p-0.5">
                 {(
                   [
-                    { id: 'intel', label: 'Geo Intel', Icon: Globe2 },
-                    { id: 'siem', label: 'SIEM', Icon: Activity },
+                    { id: 'intel', label: 'India Hubs', Icon: Globe2 },
+                    { id: 'siem', label: 'SIEM (IST)', Icon: Activity },
                     { id: 'inspector', label: 'Asset', Icon: Cpu },
                   ] as const
                 ).map((t) => {
@@ -171,16 +181,16 @@ export function LeftTacticalRail() {
               </button>
             </div>
 
-            {/* Compact Live Metrics Strip (visible on <2xl where top sparklines collapse) */}
+            {/* Compact Live Metrics Strip */}
             <div className="grid grid-cols-3 divide-x divide-white/[0.06] border-b border-white/[0.07] bg-[#03060C]/45 px-2 py-1.5 text-center">
               <div>
-                <div className="font-mono text-[8.5px] text-slate-500 uppercase">Traffic</div>
+                <div className="font-mono text-[8.5px] text-slate-400 uppercase">Ingress</div>
                 <div className="font-mono text-[11px] font-semibold text-[#38BDF8]">
-                  {socState.metrics.globalTrafficGbps.toFixed(1)}G
+                  {socState.metrics.globalTrafficGbps.toFixed(1)} Gbps
                 </div>
               </div>
               <div>
-                <div className="font-mono text-[8.5px] text-slate-500 uppercase">Risk</div>
+                <div className="font-mono text-[8.5px] text-slate-400 uppercase">Risk</div>
                 <div
                   className={`font-mono text-[11px] font-semibold ${
                     socState.metrics.threatRiskIndex >= 70
@@ -194,7 +204,7 @@ export function LeftTacticalRail() {
                 </div>
               </div>
               <div>
-                <div className="font-mono text-[8.5px] text-slate-500 uppercase">Integrity</div>
+                <div className="font-mono text-[8.5px] text-slate-400 uppercase">Integrity</div>
                 <div className="font-mono text-[11px] font-semibold text-[#10B981]">
                   {socState.metrics.systemIntegrity}%
                 </div>
@@ -205,18 +215,20 @@ export function LeftTacticalRail() {
             <div className="soc-scroll flex-1 overflow-y-auto px-3 py-2.5">
               {leftRailTab === 'intel' && (
                 <div className="space-y-3">
-                  {/* 6 Protected Enterprise Data Centers */}
+                  {/* 6 Protected Indian Sovereign Data Centers */}
                   <div>
                     <div className="mb-1.5 flex items-center justify-between">
-                      <span className="font-mono text-[9.5px] font-semibold tracking-wider text-slate-400 uppercase">
-                        Protected Data Centers ({DATA_CENTERS.length})
+                      <span className="font-mono text-[9.5px] font-semibold tracking-wider text-slate-300 uppercase">
+                        Indian Sovereign Hubs ({DATA_CENTERS.length})
                       </span>
-                      <span className="font-mono text-[9px] text-[#10B981]">Zero-Trust Mesh</span>
+                      <span className="font-mono text-[9px] text-[#10B981]">NCIIPC · CERT-In</span>
                     </div>
 
                     <div className="space-y-1.5">
                       {DATA_CENTERS.map((dc) => {
-                        const isUnderAttack = activeScenario?.targetHubId === dc.id;
+                        const isUnderAttack =
+                          activeScenario?.targetHubId === dc.id ||
+                          activeScenario?.secondaryTargetHubId === dc.id;
                         const isSelected = selectedGeoHubId === dc.id;
                         return (
                           <div
@@ -254,7 +266,12 @@ export function LeftTacticalRail() {
                                     {dc.name}
                                   </span>
                                 </div>
-                                <div className="mt-0.5 font-mono text-[9.5px] text-slate-400">
+                                {dc.sector && (
+                                  <div className="mt-0.5 text-[10px] text-[#38BDF8]/90 truncate">
+                                    {dc.sector}
+                                  </div>
+                                )}
+                                <div className="mt-0.5 font-mono text-[9px] text-slate-400">
                                   {formatLat(dc.lat)} {formatLon(dc.lon)} · {dc.asn}
                                 </div>
                               </button>
@@ -275,13 +292,13 @@ export function LeftTacticalRail() {
                     </div>
                   </div>
 
-                  {/* 12 Global Traffic & Threat Origin Hubs */}
+                  {/* 12 Cross-Border Threat & Ingress Origin Cities */}
                   <div>
                     <div className="mb-1.5 flex items-center justify-between">
-                      <span className="font-mono text-[9.5px] font-semibold tracking-wider text-slate-400 uppercase">
-                        Global Ingress Origins ({ORIGIN_HUBS.length})
+                      <span className="font-mono text-[9.5px] font-semibold tracking-wider text-slate-300 uppercase">
+                        Cross-Border Origins ({ORIGIN_HUBS.length})
                       </span>
-                      <span className="font-mono text-[9px] text-slate-500">Click to focus</span>
+                      <span className="font-mono text-[9px] text-slate-400">1-Click Geo-Block</span>
                     </div>
 
                     <div className="space-y-1">
@@ -323,29 +340,27 @@ export function LeftTacticalRail() {
                                   </span>
                                 )}
                               </div>
-                              <div className="mt-0.5 font-mono text-[9.5px] text-slate-500">
+                              <div className="mt-0.5 font-mono text-[9.5px] text-slate-400">
                                 {hub.ip} · {hub.asn}
                               </div>
                             </button>
 
-                            {hub.countryCode !== 'US' && (
-                              <button
-                                type="button"
-                                onClick={() => toggleBlockedCountry(hub.countryCode)}
-                                title={
-                                  isBlocked
-                                    ? `Unblock ${hub.country} (${hub.countryCode})`
-                                    : `Geo-Block ${hub.country} (${hub.countryCode})`
-                                }
-                                className={`rounded border px-1.5 py-0.5 font-mono text-[9px] transition shrink-0 ${
-                                  isBlocked
-                                    ? 'border-[#10B981]/40 bg-[#10B981]/14 text-[#10B981]'
-                                    : 'border-white/10 bg-white/[0.03] text-slate-400 hover:border-[#FF2A55]/40 hover:text-[#FF2A55]'
-                                }`}
-                              >
-                                {isBlocked ? 'Allow' : 'Block'}
-                              </button>
-                            )}
+                            <button
+                              type="button"
+                              onClick={() => toggleBlockedCountry(hub.countryCode)}
+                              title={
+                                isBlocked
+                                  ? `Unblock ${hub.country} (${hub.countryCode})`
+                                  : `Geo-Block ${hub.country} (${hub.countryCode}) at Indian Border`
+                              }
+                              className={`rounded border px-1.5 py-0.5 font-mono text-[9px] transition shrink-0 ${
+                                isBlocked
+                                  ? 'border-[#10B981]/40 bg-[#10B981]/14 text-[#10B981]'
+                                  : 'border-white/10 bg-white/[0.03] text-slate-400 hover:border-[#FF2A55]/40 hover:text-[#FF2A55]'
+                              }`}
+                            >
+                              {isBlocked ? 'Allow' : 'Block'}
+                            </button>
                           </div>
                         );
                       })}
@@ -357,11 +372,11 @@ export function LeftTacticalRail() {
               {leftRailTab === 'siem' && (
                 <div className="space-y-1.5">
                   <div className="mb-1 flex items-center justify-between">
-                    <span className="font-mono text-[9.5px] font-semibold tracking-wider text-slate-400 uppercase">
-                      Live SIEM Stream
+                    <span className="font-mono text-[9.5px] font-semibold tracking-wider text-slate-300 uppercase">
+                      Live SIEM Stream (IST)
                     </span>
                     <span className="font-mono text-[9px] text-[#38BDF8]">
-                      Click log → Packet Dissector
+                      Click → Packet Dissector
                     </span>
                   </div>
 
@@ -381,7 +396,7 @@ export function LeftTacticalRail() {
                         type="button"
                         onClick={() => {
                           if (viewMode === 'global') {
-                            focusGeoHub(ev.sourceHubId);
+                            focusGeoHub(ev.targetHubId || ev.sourceHubId);
                           } else {
                             selectNode(ev.targetNodeId);
                           }
@@ -395,7 +410,7 @@ export function LeftTacticalRail() {
                           >
                             {ev.severity} · {ev.mitreId}
                           </span>
-                          <span className="font-mono text-[9px] text-slate-500">
+                          <span className="font-mono text-[9px] text-slate-400">
                             {ev.timestamp}
                           </span>
                         </div>
@@ -420,62 +435,58 @@ export function LeftTacticalRail() {
               {leftRailTab === 'inspector' && (
                 <div className="space-y-3">
                   {viewMode === 'global' && selectedHub ? (
-                    <>
-                      <div className="rounded-lg border border-white/[0.08] bg-[#03060C]/55 p-2.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-display text-xs font-semibold text-slate-100">
-                            {selectedHub.name}
-                          </span>
-                          <span className="rounded bg-[#38BDF8]/15 px-1.5 py-0.5 font-mono text-[9px] text-[#00E5FF]">
-                            {selectedHub.type === 'datacenter' ? 'DATA CENTER' : 'ORIGIN IX'}
-                          </span>
-                        </div>
-                        <div className="mt-1 font-mono text-[10px] text-slate-400">
-                          {selectedHub.city}, {selectedHub.country} ({selectedHub.region})
-                        </div>
+                    <div className="rounded-lg border border-white/[0.08] bg-[#03060C]/55 p-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-display text-xs font-semibold text-slate-100">
+                          {selectedHub.name}
+                        </span>
+                        <span className="rounded bg-[#38BDF8]/15 px-1.5 py-0.5 font-mono text-[9px] text-[#00E5FF]">
+                          {selectedHub.type === 'datacenter' ? 'SOVEREIGN HUB' : 'FOREIGN IX'}
+                        </span>
+                      </div>
+                      <div className="mt-1 font-mono text-[10px] text-slate-300">
+                        {selectedHub.sector ?? `${selectedHub.city}, ${selectedHub.country}`}
+                      </div>
 
-                        <div className="mt-2.5 grid grid-cols-2 gap-1.5 font-mono text-[10px]">
-                          <div className="rounded border border-white/[0.06] bg-white/[0.02] p-1.5">
-                            <div className="text-[8.5px] text-slate-500">COORDINATES</div>
-                            <div className="mt-0.5 text-slate-200">
-                              {formatLat(selectedHub.lat)} {formatLon(selectedHub.lon)}
-                            </div>
-                          </div>
-                          <div className="rounded border border-white/[0.06] bg-white/[0.02] p-1.5">
-                            <div className="text-[8.5px] text-slate-500">ASN / EDGE IP</div>
-                            <div className="mt-0.5 text-[#38BDF8]">{selectedHub.asn}</div>
+                      <div className="mt-2.5 grid grid-cols-2 gap-1.5 font-mono text-[10px]">
+                        <div className="rounded border border-white/[0.06] bg-white/[0.02] p-1.5">
+                          <div className="text-[8.5px] text-slate-500">COORDINATES</div>
+                          <div className="mt-0.5 text-slate-200">
+                            {formatLat(selectedHub.lat)} {formatLon(selectedHub.lon)}
                           </div>
                         </div>
-
-                        <div className="mt-2 flex items-center gap-1.5">
-                          {selectedHub.type === 'datacenter' ? (
-                            <button
-                              type="button"
-                              onClick={() => drillDownDataCenter(selectedHub.id)}
-                              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#38BDF8]/40 bg-[#38BDF8]/16 px-2.5 py-1.5 text-[11px] font-medium text-[#00E5FF] transition hover:bg-[#38BDF8]/25"
-                            >
-                              <Radar className="h-3.5 w-3.5" />
-                              <span>Enter 3D Internal Topology</span>
-                            </button>
-                          ) : (
-                            selectedHub.countryCode !== 'US' && (
-                              <button
-                                type="button"
-                                onClick={() => toggleBlockedCountry(selectedHub.countryCode)}
-                                className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#FF2A55]/40 bg-[#FF2A55]/14 px-2.5 py-1.5 text-[11px] font-medium text-[#FF2A55] transition hover:bg-[#FF2A55]/22"
-                              >
-                                <Ban className="h-3.5 w-3.5" />
-                                <span>
-                                  {blockedCountries.includes(selectedHub.countryCode)
-                                    ? `Unblock ${selectedHub.countryCode} Perimeter`
-                                    : `Geo-Block ${selectedHub.countryCode} at Perimeter`}
-                                </span>
-                              </button>
-                            )
-                          )}
+                        <div className="rounded border border-white/[0.06] bg-white/[0.02] p-1.5">
+                          <div className="text-[8.5px] text-slate-500">ASN / IP</div>
+                          <div className="mt-0.5 text-[#38BDF8]">{selectedHub.asn}</div>
                         </div>
                       </div>
-                    </>
+
+                      <div className="mt-2 flex items-center gap-1.5">
+                        {selectedHub.type === 'datacenter' ? (
+                          <button
+                            type="button"
+                            onClick={() => drillDownDataCenter(selectedHub.id)}
+                            className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#38BDF8]/40 bg-[#38BDF8]/16 px-2.5 py-1.5 text-[11px] font-medium text-[#00E5FF] transition hover:bg-[#38BDF8]/25"
+                          >
+                            <Radar className="h-3.5 w-3.5" />
+                            <span>Enter 3D Internal Topology</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => toggleBlockedCountry(selectedHub.countryCode)}
+                            className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#FF2A55]/40 bg-[#FF2A55]/14 px-2.5 py-1.5 text-[11px] font-medium text-[#FF2A55] transition hover:bg-[#FF2A55]/22"
+                          >
+                            <Ban className="h-3.5 w-3.5" />
+                            <span>
+                              {blockedCountries.includes(selectedHub.countryCode)
+                                ? `Unblock ${selectedHub.countryCode} Perimeter`
+                                : `Geo-Block ${selectedHub.countryCode} at Indian Border`}
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   ) : null}
 
                   {/* Internal 3D Node Telemetry Card */}
@@ -508,8 +519,16 @@ export function LeftTacticalRail() {
                       <div className="mt-2.5 space-y-1.5 font-mono text-[10px]">
                         {(
                           [
-                            { label: 'Health', val: selectedNode.health, col: selectedNode.health < 65 ? 'bg-[#FF2A55]' : 'bg-[#10B981]' },
-                            { label: 'Traffic Load', val: selectedNode.trafficLoad, col: 'bg-[#38BDF8]' },
+                            {
+                              label: 'Health',
+                              val: selectedNode.health,
+                              col: selectedNode.health < 65 ? 'bg-[#FF2A55]' : 'bg-[#10B981]',
+                            },
+                            {
+                              label: 'Traffic Load',
+                              val: selectedNode.trafficLoad,
+                              col: 'bg-[#38BDF8]',
+                            },
                             { label: 'CPU', val: selectedNode.cpu, col: 'bg-[#00E5FF]' },
                             { label: 'Memory', val: selectedNode.memory, col: 'bg-[#818CF8]' },
                           ] as const
@@ -560,8 +579,8 @@ export function LeftTacticalRail() {
                   {/* Quick Internal Node Switcher */}
                   <div>
                     <div className="mb-1.5 flex items-center justify-between">
-                      <span className="font-mono text-[9.5px] font-semibold tracking-wider text-slate-400 uppercase">
-                        Enterprise Nodes (9)
+                      <span className="font-mono text-[9.5px] font-semibold tracking-wider text-slate-300 uppercase">
+                        Sovereign Mesh Zones (9)
                       </span>
                       {viewMode !== 'topology' && (
                         <button

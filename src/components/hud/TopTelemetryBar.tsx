@@ -1,6 +1,7 @@
 import {
   Binary,
   Bot,
+  Clock,
   Eye,
   EyeOff,
   Globe2,
@@ -10,12 +11,14 @@ import {
   RotateCcw,
   Search,
   Shield,
+  ShieldAlert,
   SlidersHorizontal,
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { useId } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useSocStore } from '../../store/useSocStore';
+import { formatCertInSlaCountdown, formatIST } from '../../utils/timeUtils';
 
 function MiniSparkline({
   values,
@@ -26,7 +29,7 @@ function MiniSparkline({
 }) {
   const gradId = useId();
   if (values.length < 2) return null;
-  const w = 52;
+  const w = 44;
   const h = 16;
   const min = Math.min(...values);
   const max = Math.max(...values);
@@ -82,7 +85,13 @@ export function TopTelemetryBar() {
   const setLeftRailOpen = useSocStore((s) => s.setLeftRailOpen);
   const setRightRailOpen = useSocStore((s) => s.setRightRailOpen);
 
-  const { threatLevel, metrics } = socState;
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const t = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, []);
+
+  const { threatLevel, metrics, certInSlaStartedAtMs } = socState;
   const isCritical = threatLevel === 'CRITICAL BREACH';
   const isElevated = threatLevel === 'ELEVATED';
 
@@ -109,13 +118,13 @@ export function TopTelemetryBar() {
       data-testid="top-telemetry-bar"
       className="pointer-events-none fixed inset-x-2 sm:inset-x-3 top-2.5 z-30 flex items-center justify-between gap-1.5 sm:gap-2"
     >
-      {/* Left Cluster: Brand + Dual-View Switcher + Threat Posture */}
-      <div className="optical-glass tactical-brackets pointer-events-auto flex h-11 items-center gap-1.5 sm:gap-2 rounded-xl px-2 sm:px-2.5">
+      {/* Left Cluster: Brand + Dual-View Switcher + Threat Posture + Live CERT-In 6h SLA */}
+      <div className="optical-glass tactical-brackets pointer-events-auto flex h-11 items-center gap-1.5 sm:gap-2 rounded-xl px-2 sm:px-2.5 shrink-0">
         {/* Mobile Left Rail Drawer Trigger */}
         <button
           type="button"
           onClick={() => setLeftRailOpen(!leftRailOpen)}
-          title="Toggle Geo & SIEM Drawer"
+          title="Toggle Sovereign Hubs & SIEM Drawer"
           className={`flex lg:hidden h-7 w-7 items-center justify-center rounded-lg border transition ${
             leftRailOpen
               ? 'border-[#38BDF8]/45 bg-[#38BDF8]/15 text-[#00E5FF]'
@@ -126,21 +135,21 @@ export function TopTelemetryBar() {
         </button>
 
         {/* Brand Emblem */}
-        <div className="hidden xs:flex sm:flex items-center gap-2 pr-0.5 sm:pr-1">
-          <div className="hidden sm:flex h-7 w-7 items-center justify-center rounded-lg border border-[#38BDF8]/30 bg-[#38BDF8]/10">
+        <div className="hidden sm:flex items-center gap-2 pr-0.5">
+          <div className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#38BDF8]/30 bg-[#38BDF8]/10 shrink-0">
             <Shield className="h-3.5 w-3.5 text-[#00E5FF]" />
           </div>
-          <div className="hidden sm:flex flex-col leading-none">
+          <div className="flex flex-col leading-none whitespace-nowrap">
             <div className="flex items-center gap-1.5">
               <span className="font-display text-xs font-bold tracking-wider text-slate-100">
                 SENTINEL<span className="text-[#00E5FF]">CORE</span>
               </span>
               <span className="rounded bg-[#38BDF8]/15 px-1 py-px font-mono text-[9px] font-semibold text-[#38BDF8]">
-                3D
+                IN · v2.5
               </span>
             </div>
             <span className="mt-0.5 font-mono text-[8.5px] tracking-widest text-slate-400 uppercase">
-              Spatial SOC · v2.0
+              India Sovereign SOC
             </span>
           </div>
         </div>
@@ -151,22 +160,22 @@ export function TopTelemetryBar() {
         <div
           role="tablist"
           aria-label="3D Spatial View Mode"
-          className="flex items-center rounded-lg border border-white/[0.07] bg-[#03060C]/70 p-0.5"
+          className="flex items-center rounded-lg border border-white/[0.07] bg-[#03060C]/70 p-0.5 shrink-0"
         >
           <button
             type="button"
             role="tab"
             aria-selected={viewMode === 'global'}
             onClick={() => setViewMode('global')}
-            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
+            className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-medium whitespace-nowrap transition ${
               viewMode === 'global'
                 ? 'bg-[#38BDF8]/18 text-[#00E5FF] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <Globe2 className="h-3.5 w-3.5" />
-            <span className="hidden md:inline">Global Threat Map</span>
-            <span className="md:hidden">Global</span>
+            <Globe2 className="h-3.5 w-3.5 shrink-0" />
+            <span className="hidden 2xl:inline">Global Threat Map</span>
+            <span className="2xl:hidden">Sovereign Map</span>
           </button>
 
           <button
@@ -174,24 +183,24 @@ export function TopTelemetryBar() {
             role="tab"
             aria-selected={viewMode === 'topology'}
             onClick={() => setViewMode('topology')}
-            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
+            className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-medium whitespace-nowrap transition ${
               viewMode === 'topology'
                 ? 'bg-[#38BDF8]/18 text-[#00E5FF] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <Network className="h-3.5 w-3.5" />
-            <span className="hidden md:inline">Internal Topology</span>
-            <span className="md:hidden">Topology</span>
+            <Network className="h-3.5 w-3.5 shrink-0" />
+            <span className="hidden 2xl:inline">Internal Topology</span>
+            <span className="2xl:hidden">Topology</span>
           </button>
         </div>
 
         {/* Live Threat Posture Badge */}
         <div
           data-testid="threat-posture-badge"
-          className={`hidden sm:inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 font-mono text-[10px] font-semibold tracking-wider ${postureChip.bg}`}
+          className={`hidden md:inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 font-mono text-[10px] font-semibold tracking-wider whitespace-nowrap ${postureChip.bg}`}
         >
-          <span className="relative flex h-2 w-2">
+          <span className="relative flex h-2 w-2 shrink-0">
             {threatLevel !== 'NOMINAL' && (
               <span
                 className={`absolute inline-flex h-full w-full rounded-full opacity-75 ${postureChip.dot}`}
@@ -202,53 +211,84 @@ export function TopTelemetryBar() {
           <span>{threatLevel}</span>
         </div>
 
+        {/* Live CERT-In 6-Hour Mandatory Reporting SLA Countdown (Active on real incidents only) */}
+        {certInSlaStartedAtMs !== null && (
+          <button
+            type="button"
+            data-testid="certin-sla-badge"
+            onClick={() => setRightRailOpen(true)}
+            title="CERT-In Section 70B Mandatory 6-Hour Cyber Incident Reporting Countdown"
+            className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-[#FF2A55]/55 bg-[#FF2A55]/18 px-2 py-1 font-mono text-[10px] font-semibold text-[#FF2A55] whitespace-nowrap shadow-[0_0_14px_rgba(255,42,85,0.2)] transition hover:bg-[#FF2A55]/26"
+          >
+            <ShieldAlert className="h-3 w-3 animate-pulse shrink-0" />
+            <span>
+              CERT-In 6h SLA: {formatCertInSlaCountdown(certInSlaStartedAtMs, nowMs)}
+            </span>
+          </button>
+        )}
+
         {(socState.activeScenarioId || socState.killChainStep === 5) && (
           <button
             type="button"
             onClick={restoreBaseline}
             title="Restore Nominal Baseline (R)"
-            className="hidden md:inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1 font-mono text-[10px] text-slate-300 transition hover:border-[#38BDF8]/40 hover:text-[#00E5FF]"
+            className="hidden lg:inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1 font-mono text-[10px] text-slate-300 whitespace-nowrap transition hover:border-[#38BDF8]/40 hover:text-[#00E5FF]"
           >
             <RotateCcw className="h-3 w-3" />
-            <span>Reset</span>
+            <span className={certInSlaStartedAtMs !== null ? 'hidden 2xl:inline' : ''}>Reset</span>
           </button>
         )}
       </div>
 
-      {/* Center Cluster: Animated SVG Live Telemetry Sparklines (visible on wide desktop) */}
+      {/* Center Cluster: Crisp Single-Line Aligned KPI Cards & SVG Sparklines (1280px+) */}
       {!cinematicMode && (
-        <div className="optical-glass pointer-events-auto hidden 2xl:flex h-11 items-center gap-3.5 rounded-xl px-3.5">
-          <div className="flex items-center gap-2">
-            <div className="leading-tight">
-              <div className="font-mono text-[8.5px] tracking-wider text-slate-400 uppercase">
+        <div
+          data-testid="top-kpi-strip"
+          className="optical-glass pointer-events-auto hidden xl:flex h-11 items-center gap-3 rounded-xl px-3.5 min-w-0 shrink overflow-hidden"
+        >
+          <div className="flex items-center gap-2 whitespace-nowrap shrink-0">
+            <div className="flex flex-col justify-center leading-none">
+              <span className="font-mono text-[8.5px] font-medium tracking-wider text-slate-400 uppercase">
                 Ingress
-              </div>
-              <div className="font-mono text-xs font-semibold text-slate-100">
-                {metrics.globalTrafficGbps.toFixed(1)}{' '}
-                <span className="text-[9.5px] font-normal text-slate-400">Gbps</span>
+              </span>
+              <div className="mt-1 flex items-baseline gap-1 font-mono">
+                <span className="text-xs font-semibold text-slate-100">
+                  {metrics.globalTrafficGbps.toFixed(1)}
+                </span>
+                <span className="text-[9.5px] text-slate-400">Gbps</span>
               </div>
             </div>
             <MiniSparkline values={metrics.sparklines.trafficGbps} stroke="#38BDF8" />
           </div>
 
-          <span className="h-5 w-px bg-white/[0.07]" />
+          <span
+            className={`${
+              certInSlaStartedAtMs !== null ? 'hidden 2xl:block' : 'block'
+            } h-5 w-px bg-white/[0.08] shrink-0`}
+          />
 
-          <div className="flex items-center gap-2">
-            <div className="leading-tight">
-              <div className="font-mono text-[8.5px] tracking-wider text-slate-400 uppercase">
+          <div
+            className={`${
+              certInSlaStartedAtMs !== null ? 'hidden 2xl:flex' : 'flex'
+            } items-center gap-2 whitespace-nowrap shrink-0`}
+          >
+            <div className="flex flex-col justify-center leading-none">
+              <span className="font-mono text-[8.5px] font-medium tracking-wider text-slate-400 uppercase">
                 Risk Index
-              </div>
-              <div
-                className={`font-mono text-xs font-semibold ${
-                  metrics.threatRiskIndex >= 70
-                    ? 'text-[#FF2A55]'
-                    : metrics.threatRiskIndex >= 30
-                      ? 'text-[#F59E0B]'
-                      : 'text-[#10B981]'
-                }`}
-              >
-                {metrics.threatRiskIndex}
-                <span className="text-[9.5px] font-normal text-slate-500">/100</span>
+              </span>
+              <div className="mt-1 flex items-baseline gap-0.5 font-mono">
+                <span
+                  className={`text-xs font-semibold ${
+                    metrics.threatRiskIndex >= 70
+                      ? 'text-[#FF2A55]'
+                      : metrics.threatRiskIndex >= 30
+                        ? 'text-[#F59E0B]'
+                        : 'text-[#10B981]'
+                  }`}
+                >
+                  {metrics.threatRiskIndex}
+                </span>
+                <span className="text-[9.5px] text-slate-500">/100</span>
               </div>
             </div>
             <MiniSparkline
@@ -263,29 +303,50 @@ export function TopTelemetryBar() {
             />
           </div>
 
-          <span className="h-5 w-px bg-white/[0.07]" />
+          <span
+            className={`${
+              certInSlaStartedAtMs !== null ? 'hidden min-[1680px]:block' : 'block'
+            } h-5 w-px bg-white/[0.08] shrink-0`}
+          />
 
-          <div className="flex items-center gap-2">
-            <div className="leading-tight">
-              <div className="font-mono text-[8.5px] tracking-wider text-slate-400 uppercase">
-                Blocked/m
-              </div>
-              <div className="font-mono text-xs font-semibold text-slate-100">
-                {metrics.blockedPerMin.toLocaleString()}
+          <div
+            className={`${
+              certInSlaStartedAtMs !== null ? 'hidden min-[1680px]:flex' : 'flex'
+            } items-center gap-2 whitespace-nowrap shrink-0`}
+          >
+            <div className="flex flex-col justify-center leading-none">
+              <span className="font-mono text-[8.5px] font-medium tracking-wider text-slate-400 uppercase">
+                Blocked/M
+              </span>
+              <div className="mt-1 flex items-baseline gap-1 font-mono">
+                <span className="text-xs font-semibold text-slate-100">
+                  {metrics.blockedPerMin.toLocaleString()}
+                </span>
               </div>
             </div>
             <MiniSparkline values={metrics.sparklines.blockedPerMin} stroke="#10B981" />
           </div>
 
-          <span className="h-5 w-px bg-white/[0.07]" />
+          <span
+            className={`${
+              certInSlaStartedAtMs !== null ? 'hidden min-[1840px]:block' : 'hidden 2xl:block'
+            } h-5 w-px bg-white/[0.08] shrink-0`}
+          />
 
-          <div className="flex items-center gap-2">
-            <div className="leading-tight">
-              <div className="font-mono text-[8.5px] tracking-wider text-slate-400 uppercase">
+          <div
+            className={`${
+              certInSlaStartedAtMs !== null ? 'hidden min-[1840px]:flex' : 'hidden 2xl:flex'
+            } items-center gap-2 whitespace-nowrap shrink-0`}
+          >
+            <div className="flex flex-col justify-center leading-none">
+              <span className="font-mono text-[8.5px] font-medium tracking-wider text-slate-400 uppercase">
                 MTTD
-              </div>
-              <div className="font-mono text-xs font-semibold text-[#00E5FF]">
-                {metrics.mttdSeconds.toFixed(1)}s
+              </span>
+              <div className="mt-1 flex items-baseline gap-0.5 font-mono">
+                <span className="text-xs font-semibold text-[#00E5FF]">
+                  {metrics.mttdSeconds.toFixed(1)}
+                </span>
+                <span className="text-[9.5px] text-[#38BDF8]">s</span>
               </div>
             </div>
             <MiniSparkline values={metrics.sparklines.mttdSeconds} stroke="#00E5FF" />
@@ -293,17 +354,26 @@ export function TopTelemetryBar() {
         </div>
       )}
 
-      {/* Right Cluster: Cmd+K Search + MITRE + Packet Inspector + Policy + Audio + Cinematic */}
-      <div className="optical-glass tactical-brackets pointer-events-auto flex h-11 items-center gap-1 sm:gap-1.5 rounded-xl px-1.5 sm:px-2">
+      {/* Right Cluster: Live IST Clock + Cmd+K Search + Packets + MITRE + Admin Policy + Audio + Cinematic */}
+      <div className="optical-glass tactical-brackets pointer-events-auto flex h-11 items-center gap-1 sm:gap-1.5 rounded-xl px-1.5 sm:px-2 shrink-0">
+        {/* Live Indian Standard Time (IST) Clock Indicator */}
+        <div
+          data-testid="ist-clock-badge"
+          title="Indian Standard Time (Asia/Kolkata · UTC+05:30)"
+          className="hidden lg:inline-flex h-7 items-center gap-1.5 rounded-lg border border-white/[0.07] bg-[#03060C]/65 px-2 font-mono text-[10px] font-medium text-slate-200 whitespace-nowrap"
+        >
+          <Clock className="h-3 w-3 text-[#38BDF8] shrink-0" />
+          <span>{formatIST(nowMs)}</span>
+        </div>
+
         {/* Command Palette Trigger */}
         <button
           type="button"
           onClick={() => setCommandPaletteOpen(true)}
           title="Open Command Palette (Ctrl+K / Cmd+K)"
-          className="inline-flex h-7 items-center justify-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#03060C]/65 px-2 text-[11px] text-slate-300 transition hover:border-[#38BDF8]/40 hover:text-white"
+          className="inline-flex h-7 items-center justify-center gap-1 rounded-lg border border-white/[0.08] bg-[#03060C]/65 px-2 text-[11px] text-slate-300 transition hover:border-[#38BDF8]/40 hover:text-white"
         >
           <Search className="h-3.5 w-3.5 text-[#38BDF8]" />
-          <span className="hidden xl:inline text-slate-400">Command</span>
           <kbd className="hidden sm:inline rounded border border-white/10 bg-white/[0.05] px-1 py-px font-mono text-[9.5px] text-slate-300">
             ⌘K
           </kbd>
@@ -314,10 +384,10 @@ export function TopTelemetryBar() {
           type="button"
           onClick={openLatestPacketInspector}
           title="Open Deep Packet Dissector (P)"
-          className="hidden sm:inline-flex h-7 items-center gap-1 rounded-lg border border-white/[0.08] bg-white/[0.03] px-2 text-[11px] font-medium text-slate-300 transition hover:border-[#38BDF8]/40 hover:text-[#00E5FF]"
+          className="hidden sm:inline-flex h-7 items-center gap-1 rounded-lg border border-white/[0.08] bg-white/[0.03] px-2 text-[11px] font-medium text-slate-300 whitespace-nowrap transition hover:border-[#38BDF8]/40 hover:text-[#00E5FF]"
         >
           <Binary className="h-3.5 w-3.5 text-[#38BDF8]" />
-          <span className="hidden xl:inline">Packets</span>
+          <span className="hidden 2xl:inline">Packets</span>
         </button>
 
         {/* MITRE ATT&CK Matrix Trigger */}
@@ -325,7 +395,7 @@ export function TopTelemetryBar() {
           type="button"
           onClick={() => setMitreOpen(!mitreOpen)}
           title="MITRE ATT&CK Coverage Matrix (M)"
-          className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11px] font-medium transition ${
+          className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11px] font-medium whitespace-nowrap transition ${
             mitreOpen
               ? 'border-[#38BDF8]/50 bg-[#38BDF8]/18 text-[#00E5FF]'
               : 'border-white/[0.08] bg-white/[0.03] text-slate-300 hover:border-[#38BDF8]/35 hover:text-white'
@@ -339,9 +409,12 @@ export function TopTelemetryBar() {
         <button
           type="button"
           onClick={() => setAdminOpen(!adminOpen)}
-          title="SecOps Admin Policy Engine (S)"
-          className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11px] font-medium transition ${
-            adminOpen || adminPolicy.demoAutopilot || adminPolicy.blockedCountries.length > 0
+          title="SecOps Admin Policy & Data Localization Lock (S)"
+          className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11px] font-medium whitespace-nowrap transition ${
+            adminOpen ||
+            adminPolicy.demoAutopilot ||
+            adminPolicy.dataLocalizationLock ||
+            adminPolicy.blockedCountries.length > 0
               ? 'border-[#10B981]/45 bg-[#10B981]/15 text-[#10B981]'
               : 'border-white/[0.08] bg-white/[0.03] text-slate-300 hover:border-[#38BDF8]/35 hover:text-white'
           }`}
@@ -355,7 +428,11 @@ export function TopTelemetryBar() {
           type="button"
           onClick={toggleAudio}
           aria-label={adminPolicy.ambientSoundscape ? 'Mute Cyber Audio' : 'Enable Cyber Audio'}
-          title={adminPolicy.ambientSoundscape ? 'Audio Online (Click to Mute)' : 'Enable Cyber Soundscape'}
+          title={
+            adminPolicy.ambientSoundscape
+              ? 'Audio Online (Click to Mute)'
+              : 'Enable Cyber Soundscape'
+          }
           className={`hidden sm:flex h-7 w-7 items-center justify-center rounded-lg border transition ${
             adminPolicy.ambientSoundscape
               ? 'border-[#38BDF8]/45 bg-[#38BDF8]/16 text-[#00E5FF]'

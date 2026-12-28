@@ -5,10 +5,11 @@ import { useSocStore } from '../../store/useSocStore';
 import type { CameraPresetId, GlobeCameraPresetId } from '../../types/soc';
 
 const GLOBE_PRESET_ORDER: Array<{ id: GlobeCameraPresetId; shortLabel: string }> = [
-  { id: 'global-orbit', shortLabel: 'Orbit' },
-  { id: 'americas', shortLabel: 'Americas' },
-  { id: 'emea', shortLabel: 'EMEA' },
-  { id: 'apac', shortLabel: 'APAC' },
+  { id: 'india-focus', shortLabel: 'India Focus' },
+  { id: 'global-orbit', shortLabel: 'Global Orbit' },
+  { id: 'west-bfsi', shortLabel: 'West/BFSI' },
+  { id: 'north-gov', shortLabel: 'North/Gov' },
+  { id: 'south-cloud', shortLabel: 'South/Cloud' },
   { id: 'focus-threat', shortLabel: 'Threat' },
 ];
 
@@ -41,9 +42,9 @@ export function BottomCommandDock() {
       className="pointer-events-none fixed inset-x-3 bottom-[44px] z-20 flex justify-center"
     >
       <div className="optical-glass tactical-brackets pointer-events-auto flex max-w-full items-center gap-2 overflow-x-auto soc-scroll rounded-xl px-2.5 py-1.5">
-        {/* Section 1: Live Threat Scenarios */}
+        {/* Section 1: 7 India-Specific Threat Simulations */}
         <div className="flex items-center gap-1 shrink-0">
-          <span className="hidden xl:inline-flex items-center gap-1 pr-1 font-mono text-[9.5px] font-semibold tracking-wider text-slate-400 uppercase">
+          <span className="hidden 2xl:inline-flex items-center gap-1 pr-1 font-mono text-[9.5px] font-semibold tracking-wider text-slate-300 uppercase">
             <Flame className="h-3 w-3 text-[#FF2A55]" />
             <span>Simulations</span>
           </span>
@@ -84,7 +85,7 @@ export function BottomCommandDock() {
             <button
               type="button"
               onClick={restoreBaseline}
-              title="Restore Nominal Baseline (R)"
+              title="Restore India Sovereign Baseline (R)"
               className="inline-flex items-center gap-1 rounded-lg border border-[#10B981]/35 bg-[#10B981]/12 px-2 py-1 font-mono text-[10px] font-medium text-[#10B981] transition hover:bg-[#10B981]/20"
             >
               <RotateCcw className="h-3 w-3" />
@@ -93,14 +94,14 @@ export function BottomCommandDock() {
           )}
         </div>
 
-        <span className="h-5 w-px bg-white/[0.1] shrink-0" />
+        <span className="h-5 w-px bg-white/[0.12] shrink-0" />
 
-        {/* Section 2: Camera Presets */}
+        {/* Section 2: India-Focused Camera Presets */}
         <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
             onClick={cycleCameraPreset}
-            title="Cycle 3D Camera Angle"
+            title="Cycle 3D Sovereign Camera Angle"
             className="inline-flex items-center gap-1 rounded-lg border border-white/[0.08] bg-white/[0.03] px-2 py-1 font-mono text-[9.5px] font-semibold tracking-wider text-slate-300 uppercase transition hover:border-[#38BDF8]/45 hover:text-[#00E5FF]"
           >
             <Camera className="h-3 w-3 text-[#38BDF8]" />
@@ -118,8 +119,8 @@ export function BottomCommandDock() {
                     title={GLOBE_CAMERA_PRESETS[p.id].label}
                     className={`rounded-lg border px-2 py-1 font-mono text-[10.5px] whitespace-nowrap transition ${
                       active
-                        ? 'border-[#38BDF8]/50 bg-[#38BDF8]/18 text-[#00E5FF]'
-                        : 'border-white/[0.07] bg-white/[0.02] text-slate-400 hover:border-white/15 hover:text-slate-200'
+                        ? 'border-[#38BDF8]/55 bg-[#38BDF8]/20 text-[#00E5FF]'
+                        : 'border-white/[0.08] bg-white/[0.025] text-slate-300 hover:border-white/20 hover:text-white'
                     }`}
                   >
                     {p.shortLabel}
@@ -136,8 +137,8 @@ export function BottomCommandDock() {
                     title={CAMERA_PRESETS[p.id].label}
                     className={`rounded-lg border px-2 py-1 font-mono text-[10.5px] whitespace-nowrap transition ${
                       active
-                        ? 'border-[#38BDF8]/50 bg-[#38BDF8]/18 text-[#00E5FF]'
-                        : 'border-white/[0.07] bg-white/[0.02] text-slate-400 hover:border-white/15 hover:text-slate-200'
+                        ? 'border-[#38BDF8]/55 bg-[#38BDF8]/20 text-[#00E5FF]'
+                        : 'border-white/[0.08] bg-white/[0.025] text-slate-300 hover:border-white/20 hover:text-white'
                     }`}
                   >
                     {p.shortLabel}

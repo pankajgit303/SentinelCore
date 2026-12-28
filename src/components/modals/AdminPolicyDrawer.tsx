@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   Ban,
   Bot,
+  Lock,
   Play,
   Shield,
   SlidersHorizontal,
@@ -17,11 +18,13 @@ function ToggleRow({
   description,
   checked,
   onChange,
+  testId,
 }: {
   label: string;
   description: string;
   checked: boolean;
   onChange: (next: boolean) => void;
+  testId?: string;
 }) {
   return (
     <div className="flex items-center justify-between gap-3 rounded-lg border border-white/[0.07] bg-white/[0.02] px-3 py-2">
@@ -32,6 +35,7 @@ function ToggleRow({
       <button
         type="button"
         role="switch"
+        data-testid={testId}
         aria-checked={checked}
         onClick={() => onChange(!checked)}
         className={`relative h-5 w-9 shrink-0 rounded-full border transition ${
@@ -81,7 +85,7 @@ export function AdminPolicyDrawer() {
             exit={{ x: '100%' }}
             transition={{ type: 'spring', stiffness: 360, damping: 34 }}
             onClick={(e) => e.stopPropagation()}
-            className="optical-glass-elevated flex h-full w-[min(430px,95vw)] flex-col overflow-hidden border-l border-white/10"
+            className="optical-glass-elevated flex h-full w-[min(440px,95vw)] flex-col overflow-hidden border-l border-white/10"
           >
             {/* Header */}
             <div className="flex items-center justify-between border-b border-white/[0.08] px-4 py-3.5">
@@ -91,10 +95,10 @@ export function AdminPolicyDrawer() {
                 </div>
                 <div>
                   <h2 className="font-display text-sm font-semibold text-slate-100">
-                    SecOps Admin Policy Engine
+                    India Sovereign SecOps Policy
                   </h2>
                   <div className="font-mono text-[10px] text-slate-400">
-                    Zero-Gate Live Orchestration · Instant 3D Sync
+                    CERT-In · NCIIPC · RBI CSF · DPDP Act 2023
                   </div>
                 </div>
               </div>
@@ -111,9 +115,25 @@ export function AdminPolicyDrawer() {
 
             {/* Body */}
             <div className="soc-scroll flex-1 space-y-4 overflow-y-auto p-4">
-              {/* 1. Autonomous SOAR & Demo Autopilot */}
+              {/* 1. Sovereign Data Localization & Regulatory Enforcement */}
               <div className="space-y-2">
-                <div className="flex items-center gap-1.5 font-mono text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                <div className="flex items-center gap-1.5 font-mono text-[10px] font-semibold tracking-wider text-[#F59E0B] uppercase">
+                  <Lock className="h-3.5 w-3.5 text-[#F59E0B]" />
+                  <span>India Sovereign Data Governance</span>
+                </div>
+
+                <ToggleRow
+                  testId="toggle-data-localization-lock"
+                  label="Data Localization Lock (India Sovereign)"
+                  description="DPDP Act 2023 & RBI Payment Localization: strictly flags and auto-intercepts cross-border exfiltration arcs attempting to leave Indian hubs."
+                  checked={policy.dataLocalizationLock}
+                  onChange={(v) => updatePolicy({ dataLocalizationLock: v })}
+                />
+              </div>
+
+              {/* 2. Autonomous SOAR & Demo Autopilot */}
+              <div className="space-y-2">
+                <div className="flex items-center gap-1.5 font-mono text-[10px] font-semibold tracking-wider text-slate-300 uppercase">
                   <Bot className="h-3.5 w-3.5 text-[#818CF8]" />
                   <span>Autonomous Orchestration</span>
                 </div>
@@ -127,17 +147,17 @@ export function AdminPolicyDrawer() {
 
                 <ToggleRow
                   label="Demo Autopilot Mode (12s Showcase)"
-                  description="Automatically cycles global breaches and AI SOAR mitigations every 12s."
+                  description="Automatically cycles Indian Sovereign threat scenarios and SOAR mitigations every 12s."
                   checked={policy.demoAutopilot}
                   onChange={(v) => updatePolicy({ demoAutopilot: v })}
                 />
               </div>
 
-              {/* 2. Defense Posture Selector */}
+              {/* 3. Defense Posture Selector */}
               <div className="space-y-2">
-                <div className="flex items-center gap-1.5 font-mono text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                <div className="flex items-center gap-1.5 font-mono text-[10px] font-semibold tracking-wider text-slate-300 uppercase">
                   <Shield className="h-3.5 w-3.5 text-[#10B981]" />
-                  <span>Global Defense Posture</span>
+                  <span>Sovereign Defense Posture</span>
                 </div>
 
                 <div className="grid grid-cols-3 gap-1.5">
@@ -162,12 +182,12 @@ export function AdminPolicyDrawer() {
                 </div>
               </div>
 
-              {/* 3. Live Geo-IP Blocklist Manager */}
+              {/* 4. Live Cross-Border Geo-IP Blocklist Manager */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1.5 font-mono text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                  <div className="flex items-center gap-1.5 font-mono text-[10px] font-semibold tracking-wider text-slate-300 uppercase">
                     <Ban className="h-3.5 w-3.5 text-[#FF2A55]" />
-                    <span>Geo-IP Perimeter Blocklist</span>
+                    <span>Cross-Border Geo-IP Blocklist</span>
                   </div>
                   {policy.blockedCountries.length > 0 && (
                     <button
@@ -180,8 +200,8 @@ export function AdminPolicyDrawer() {
                   )}
                 </div>
                 <p className="text-[11px] text-slate-400">
-                  Block ingress regions live and watch crimson arcs deflect off the 3D orbital
-                  perimeter shield.
+                  Block foreign ingress ASNs live and watch red arcs deflect off the Indian
+                  sovereign perimeter shield.
                 </p>
 
                 <div className="grid grid-cols-2 gap-1.5">
@@ -219,23 +239,23 @@ export function AdminPolicyDrawer() {
                 </div>
               </div>
 
-              {/* 4. Spatial Renderer & Audio Controls */}
+              {/* 5. Spatial Renderer & Audio Controls */}
               <div className="space-y-2">
-                <div className="flex items-center gap-1.5 font-mono text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                <div className="flex items-center gap-1.5 font-mono text-[10px] font-semibold tracking-wider text-slate-300 uppercase">
                   <Play className="h-3.5 w-3.5 text-[#38BDF8]" />
                   <span>3D Spatial &amp; Audio Telemetry</span>
                 </div>
 
                 <ToggleRow
                   label="Auto-Rotate 3D Earth"
-                  description="Smooth orbital rotation when camera is idle."
+                  description="Orbital rotation when idle (off by default to keep India centered)."
                   checked={policy.autoRotateGlobe}
                   onChange={(v) => updatePolicy({ autoRotateGlobe: v })}
                 />
 
                 <ToggleRow
                   label="3D Callout Labels"
-                  description="Display floating lat/lon, ASN & node sprites in 3D space."
+                  description="Display floating Indian hub names, ASNs & breach sprites in 3D."
                   checked={policy.show3dLabels}
                   onChange={(v) => updatePolicy({ show3dLabels: v })}
                 />

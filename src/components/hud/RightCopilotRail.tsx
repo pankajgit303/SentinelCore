@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Copy,
   Download,
+  Scale,
   Send,
   ShieldAlert,
   ShieldCheck,
@@ -15,10 +16,11 @@ import {
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ATTACK_SCENARIOS, PLAYBOOK_ACTIONS } from '../../data/topology';
 import { useSocStore } from '../../store/useSocStore';
+import { formatCertInSlaCountdown } from '../../utils/timeUtils';
 
 const QUICK_PROMPTS = [
+  'CERT-In & DPDP impact?',
   'Extract active IOCs',
-  'Trace lateral path',
   'Recommend mitigation',
 ];
 
@@ -40,9 +42,15 @@ export function RightCopilotRail() {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [traceOpen, setTraceOpen] = useState(false);
   const [streamedSummary, setStreamedSummary] = useState('');
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
-  // Streaming-style executive threat briefing reveal
+  useEffect(() => {
+    if (socState.certInSlaStartedAtMs === null) return;
+    const t = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, [socState.certInSlaStartedAtMs]);
+
   useEffect(() => {
     const full = copilotAnalysis?.executiveSummary ?? '';
     if (!full) {
@@ -132,7 +140,7 @@ export function RightCopilotRail() {
             <button
               type="button"
               onClick={() => exportReport('md')}
-              title="Export Executive Incident Report (.MD)"
+              title="Export CERT-In Regulatory Incident Report (.MD)"
               className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/[0.08] text-slate-400 transition hover:text-[#10B981]"
             >
               <Download className="h-3.5 w-3.5" />
@@ -148,42 +156,67 @@ export function RightCopilotRail() {
             key="right-rail-expanded"
             data-testid="right-copilot-rail"
             initial={{ opacity: 0, x: 24, scale: 0.98 }}
-            animate={{ opacity: 1, x: 0, scale: 1, transition: { type: 'spring', stiffness: 380, damping: 34 } }}
-            exit={{ opacity: 0, x: 20, scale: 0.98, transition: { duration: 0.16, ease: 'easeIn' } }}
+            animate={{
+              opacity: 1,
+              x: 0,
+              scale: 1,
+              transition: { type: 'spring', stiffness: 380, damping: 34 },
+            }}
+            exit={{
+              opacity: 0,
+              x: 20,
+              scale: 0.98,
+              transition: { duration: 0.16, ease: 'easeIn' },
+            }}
             className="optical-glass tactical-brackets fixed top-[66px] bottom-[98px] right-3 z-35 lg:z-20 flex w-[310px] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-xl"
           >
-            {/* Copilot Header (Indigo-Violet #818CF8 strictly reserved for AI Copilot badges/traces) */}
-            <div className="flex items-center justify-between border-b border-white/[0.07] px-3 py-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <div className="flex h-6 w-6 items-center justify-center rounded-md border border-[#818CF8]/40 bg-[#818CF8]/15 text-[#818CF8] shrink-0">
-                  <Sparkles className="h-3.5 w-3.5" />
-                </div>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-display text-xs font-semibold text-slate-100">
+            {/* Copilot Header + Live CERT-In 6h SLA Badge */}
+            <div className="border-b border-white/[0.07] px-3 py-2">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="flex h-6 w-6 items-center justify-center rounded-md border border-[#818CF8]/40 bg-[#818CF8]/15 text-[#818CF8] shrink-0">
+                    <Sparkles className="h-3.5 w-3.5" />
+                  </div>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="font-display text-xs font-semibold text-slate-100 truncate">
                       AI SOC Copilot
                     </span>
-                    <span className="rounded border border-[#818CF8]/35 bg-[#818CF8]/14 px-1.5 py-px font-mono text-[8.5px] font-medium text-[#818CF8]">
-                      {copilotAnalysis?.engine === 'gemini-2.5-flash' ? 'GEMINI' : 'NEURAL'}
+                    <span className="rounded border border-[#818CF8]/35 bg-[#818CF8]/14 px-1.5 py-px font-mono text-[8.5px] font-medium text-[#818CF8] shrink-0">
+                      {copilotAnalysis?.engine === 'gemini-2.5-flash' ? 'GEMINI' : 'SOVEREIGN'}
                     </span>
                   </div>
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() => setRightRailOpen(false)}
+                  aria-label="Collapse Copilot Rail"
+                  title="Collapse Copilot"
+                  className="flex h-6 w-6 items-center justify-center rounded-md border border-white/[0.07] bg-white/[0.03] text-slate-400 transition hover:text-white shrink-0"
+                >
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setRightRailOpen(false)}
-                aria-label="Collapse Copilot Rail"
-                title="Collapse Copilot"
-                className="flex h-6 w-6 items-center justify-center rounded-md border border-white/[0.07] bg-white/[0.03] text-slate-400 transition hover:text-white"
-              >
-                <ChevronRight className="h-3.5 w-3.5" />
-              </button>
+              {/* Live CERT-In 6-Hour Mandatory SLA Timer inside Copilot Header */}
+              {socState.certInSlaStartedAtMs !== null && (
+                <div
+                  data-testid="copilot-certin-sla"
+                  className="mt-1.5 flex items-center justify-between rounded-md border border-[#FF2A55]/45 bg-[#FF2A55]/14 px-2 py-1 font-mono text-[9.5px] font-semibold text-[#FF6B8A]"
+                >
+                  <span className="inline-flex items-center gap-1">
+                    <ShieldAlert className="h-3 w-3 animate-pulse text-[#FF2A55]" />
+                    <span>CERT-In 6h SLA</span>
+                  </span>
+                  <span className="text-[#FF2A55]">
+                    {formatCertInSlaCountdown(socState.certInSlaStartedAtMs, nowMs)}
+                  </span>
+                </div>
+              )}
             </div>
 
-            {/* Scrollable Intelligence + Playbooks + Chat */}
+            {/* Scrollable Intelligence + Compliance + Playbooks + Chat */}
             <div className="soc-scroll flex-1 space-y-2.5 overflow-y-auto px-3 py-2.5">
-              {/* Active Threat Briefing + AI Reasoning Trace + Copyable IOCs */}
               {copilotAnalysis && activeScenario ? (
                 <div className="space-y-2 rounded-lg border border-[#818CF8]/30 bg-[#050914]/75 p-2.5">
                   <div className="flex items-start justify-between gap-2">
@@ -202,6 +235,19 @@ export function RightCopilotRail() {
                     </span>
                   </div>
 
+                  {/* Indian Regulatory Compliance Alignment Pills */}
+                  <div className="flex flex-wrap gap-1">
+                    {copilotAnalysis.complianceTags.map((tag) => (
+                      <span
+                        key={tag}
+                        className="inline-flex items-center gap-1 rounded border border-[#38BDF8]/30 bg-[#38BDF8]/10 px-1.5 py-px font-mono text-[8.5px] font-semibold text-[#38BDF8]"
+                      >
+                        <Scale className="h-2.5 w-2.5" />
+                        <span>{tag}</span>
+                      </span>
+                    ))}
+                  </div>
+
                   {/* Streaming Executive Briefing */}
                   <p className="text-[11px] leading-relaxed text-slate-300">
                     {streamedSummary}
@@ -209,6 +255,14 @@ export function RightCopilotRail() {
                       <span className="ml-0.5 inline-block h-3 w-1 animate-pulse bg-[#818CF8]" />
                     )}
                   </p>
+
+                  {/* Regulatory Impact Note */}
+                  <div className="rounded border border-white/[0.07] bg-white/[0.025] px-2 py-1.5 text-[10px] leading-snug text-slate-300">
+                    <span className="font-mono text-[8.5px] font-semibold uppercase text-[#F59E0B]">
+                      Regulatory Scope:{' '}
+                    </span>
+                    {copilotAnalysis.regulatoryImpact}
+                  </div>
 
                   {/* Collapsible AI Reasoning Trace (#818CF8 accent) */}
                   <div className="rounded-md border border-[#818CF8]/20 bg-[#818CF8]/[0.06] px-2 py-1.5">
@@ -275,12 +329,12 @@ export function RightCopilotRail() {
                   <div className="flex items-center gap-2 text-[#10B981]">
                     <ShieldCheck className="h-4 w-4 shrink-0" />
                     <span className="font-display text-xs font-semibold">
-                      Zero-Trust Posture Nominal
+                      India Sovereign Posture Nominal
                     </span>
                   </div>
                   <p className="mt-1 text-[11px] leading-snug text-slate-400">
-                    Trigger any threat scenario from the bottom dock or MITRE matrix to stream live
-                    AI incident triage, IOC extraction, and SOAR playbooks.
+                    All 6 Indian Sovereign hubs compliant with CERT-In, NCIIPC, RBI CSF &amp; DPDP Act
+                    2023. Launch a simulation below to activate live triage &amp; 6h SLA tracking.
                   </p>
                 </div>
               )}
@@ -289,7 +343,7 @@ export function RightCopilotRail() {
               {activeScenario && (
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <span className="font-mono text-[9.5px] font-semibold tracking-wider text-slate-400 uppercase">
+                    <span className="font-mono text-[9.5px] font-semibold tracking-wider text-slate-300 uppercase">
                       Automated SOAR Playbooks
                     </span>
                     <Zap className="h-3 w-3 text-[#10B981]" />
@@ -328,15 +382,15 @@ export function RightCopilotRail() {
                 </div>
               )}
 
-              {/* Export Executive Incident Report (.MD & .JSON) */}
+              {/* 1-Click Export CERT-In Mandatory Regulatory Report (.MD & .JSON) */}
               {hasExportableReport && (
-                <div className="rounded-lg border border-white/[0.08] bg-[#03060C]/55 p-2">
+                <div className="rounded-lg border border-[#38BDF8]/25 bg-[#03060C]/65 p-2.5">
                   <div className="flex items-center justify-between">
-                    <span className="font-mono text-[9px] font-semibold tracking-wider text-slate-400 uppercase">
-                      Executive Incident Report
+                    <span className="font-mono text-[9px] font-semibold tracking-wider text-[#38BDF8] uppercase">
+                      Export CERT-In Report
                     </span>
                     {socState.lastIncidentReport && (
-                      <span className="font-mono text-[9px] text-[#10B981]">
+                      <span className="font-mono text-[8.5px] text-[#10B981]">
                         {socState.lastIncidentReport.incidentId}
                       </span>
                     )}
@@ -344,28 +398,30 @@ export function RightCopilotRail() {
                   <div className="mt-1.5 grid grid-cols-2 gap-1.5">
                     <button
                       type="button"
+                      data-testid="export-certin-md"
                       onClick={() => exportReport('md')}
-                      className="inline-flex items-center justify-center gap-1 rounded-md border border-[#38BDF8]/35 bg-[#38BDF8]/12 px-2 py-1 font-mono text-[10px] text-[#00E5FF] transition hover:bg-[#38BDF8]/22"
+                      className="inline-flex items-center justify-center gap-1 rounded-md border border-[#38BDF8]/40 bg-[#38BDF8]/14 px-2 py-1 font-mono text-[10px] font-medium text-[#00E5FF] transition hover:bg-[#38BDF8]/24"
                     >
                       <Download className="h-3 w-3" />
-                      <span>Export .MD</span>
+                      <span>CERT-In .MD</span>
                     </button>
                     <button
                       type="button"
+                      data-testid="export-certin-json"
                       onClick={() => exportReport('json')}
-                      className="inline-flex items-center justify-center gap-1 rounded-md border border-white/12 bg-white/[0.04] px-2 py-1 font-mono text-[10px] text-slate-200 transition hover:border-white/25"
+                      className="inline-flex items-center justify-center gap-1 rounded-md border border-white/15 bg-white/[0.05] px-2 py-1 font-mono text-[10px] font-medium text-slate-200 transition hover:border-white/30"
                     >
                       <Download className="h-3 w-3" />
-                      <span>Export .JSON</span>
+                      <span>CERT-In .JSON</span>
                     </button>
                   </div>
                 </div>
               )}
 
-              {/* Interactive Analyst Chat */}
+              {/* Interactive Analyst Chat (IST timestamps) */}
               <div className="space-y-1.5 pt-1">
-                <div className="font-mono text-[9.5px] font-semibold tracking-wider text-slate-400 uppercase">
-                  Analyst Console
+                <div className="font-mono text-[9.5px] font-semibold tracking-wider text-slate-300 uppercase">
+                  Analyst Console (IST)
                 </div>
 
                 <div className="space-y-1.5">
@@ -379,7 +435,7 @@ export function RightCopilotRail() {
                       }`}
                     >
                       <div>{msg.content}</div>
-                      <div className="mt-1 flex items-center justify-between font-mono text-[8.5px] text-slate-500">
+                      <div className="mt-1 flex items-center justify-between font-mono text-[8.5px] text-slate-400">
                         <span>{msg.role === 'user' ? 'ANALYST' : 'COPILOT'}</span>
                         <span>{msg.timestamp}</span>
                       </div>
@@ -388,7 +444,7 @@ export function RightCopilotRail() {
 
                   {chatLoading && (
                     <div className="rounded-lg border border-[#818CF8]/25 bg-[#818CF8]/10 px-2.5 py-1.5 font-mono text-[10px] text-[#818CF8]">
-                      Synthesizing live telemetry…
+                      Synthesizing IST telemetry…
                     </div>
                   )}
                   <div ref={chatEndRef} />

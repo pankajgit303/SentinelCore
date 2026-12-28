@@ -18,8 +18,8 @@ export function HoverTooltip({ hoveredTarget, nodes, blockedCountries }: HoverTo
 
   if (!geoHub && !topoNode) return null;
 
-  const maxLeft = typeof window !== 'undefined' ? window.innerWidth - 252 : 1000;
-  const maxTop = typeof window !== 'undefined' ? window.innerHeight - 130 : 700;
+  const maxLeft = typeof window !== 'undefined' ? window.innerWidth - 262 : 1000;
+  const maxTop = typeof window !== 'undefined' ? window.innerHeight - 140 : 700;
   const isBlocked = geoHub ? blockedCountries.includes(geoHub.countryCode) : false;
 
   return (
@@ -29,7 +29,7 @@ export function HoverTooltip({ hoveredTarget, nodes, blockedCountries }: HoverTo
         left: Math.min(maxLeft, Math.max(14, hoveredTarget.screenX + 16)),
         top: Math.min(maxTop, Math.max(68, hoveredTarget.screenY - 20)),
       }}
-      className="optical-glass tactical-brackets pointer-events-none fixed z-40 w-[238px] rounded-lg px-3 py-2"
+      className="optical-glass tactical-brackets pointer-events-none fixed z-40 w-[248px] rounded-lg px-3 py-2"
     >
       {geoHub ? (
         <>
@@ -46,9 +46,16 @@ export function HoverTooltip({ hoveredTarget, nodes, blockedCountries }: HoverTo
                     : 'bg-white/10 text-slate-300'
               }`}
             >
-              {isBlocked ? `${geoHub.countryCode} · BLOCKED` : geoHub.countryCode}
+              {isBlocked
+                ? `${geoHub.countryCode} · BLOCKED`
+                : geoHub.type === 'datacenter'
+                  ? 'IN · SOVEREIGN'
+                  : geoHub.countryCode}
             </span>
           </div>
+          {geoHub.sector && (
+            <div className="mt-0.5 text-[10px] text-[#38BDF8] truncate">{geoHub.sector}</div>
+          )}
           <div className="mt-0.5 font-mono text-[10px] text-slate-400">
             {formatLat(geoHub.lat)} {formatLon(geoHub.lon)} · {geoHub.asn}
           </div>

@@ -44,6 +44,9 @@ export function CommandPaletteModal() {
   const openLatestPacketInspector = useSocStore((s) => s.openLatestPacketInspector);
   const toggleCinematicMode = useSocStore((s) => s.toggleCinematicMode);
   const exportReport = useSocStore((s) => s.exportReport);
+  const dataLocalizationLock = useSocStore((s) => s.adminPolicy.dataLocalizationLock);
+  const updatePolicy = useSocStore((s) => s.updatePolicy);
+  const selectGlobeCameraPreset = useSocStore((s) => s.selectGlobeCameraPreset);
 
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -58,13 +61,26 @@ export function CommandPaletteModal() {
   const items: CommandItem[] = useMemo(() => {
     const list: CommandItem[] = [
       {
-        id: 'view-global',
-        group: 'Spatial Views',
-        label: 'Switch to 3D Global Threat Map',
-        hint: 'G',
-        keywords: 'global earth map world view',
+        id: 'view-india',
+        group: 'Sovereign Views',
+        label: 'Center 3D Camera on India Sovereign Focus (21.5°N, 79.0°E)',
+        hint: 'IN',
+        keywords: 'india focus sovereign earth map center',
         Icon: Globe2,
-        run: () => setViewMode('global'),
+        run: () => {
+          setViewMode('global');
+          selectGlobeCameraPreset('india-focus');
+        },
+      },
+      {
+        id: 'toggle-dpdp-lock',
+        group: 'India Sovereign Governance',
+        label: `${dataLocalizationLock ? 'Disable' : 'Enable'} Data Localization Lock (DPDP Act 2023 / RBI)`,
+        hint: 'DPDP',
+        keywords: 'data localization lock india sovereign dpdp rbi exfiltration',
+        Icon: SlidersHorizontal,
+        accentClass: 'text-[#F59E0B]',
+        run: () => updatePolicy({ dataLocalizationLock: !dataLocalizationLock }),
       },
       {
         id: 'view-topology',
@@ -180,19 +196,19 @@ export function CommandPaletteModal() {
     list.push(
       {
         id: 'export-md',
-        group: 'Executive Reporting',
-        label: 'Export Executive Incident Report (.MD)',
-        hint: 'Markdown',
-        keywords: 'export download report markdown md',
+        group: 'CERT-In Mandatory Reporting',
+        label: 'Export CERT-In 6h Regulatory Incident Report (.MD)',
+        hint: 'CERT-In',
+        keywords: 'export download cert-in report markdown md rbi dpdp',
         Icon: Download,
         run: () => exportReport('md'),
       },
       {
         id: 'export-json',
-        group: 'Executive Reporting',
-        label: 'Export Executive Incident Report (.JSON)',
+        group: 'CERT-In Mandatory Reporting',
+        label: 'Export CERT-In 6h Regulatory Incident Report (.JSON)',
         hint: 'JSON',
-        keywords: 'export download report json telemetry',
+        keywords: 'export download cert-in report json telemetry',
         Icon: Download,
         run: () => exportReport('json'),
       },
@@ -201,17 +217,20 @@ export function CommandPaletteModal() {
     return list;
   }, [
     activeScenarioId,
+    dataLocalizationLock,
     drillDownDataCenter,
     executePlaybook,
     exportReport,
     focusGeoHub,
     openLatestPacketInspector,
     restoreBaseline,
+    selectGlobeCameraPreset,
     setAdminOpen,
     setMitreOpen,
     setViewMode,
     toggleCinematicMode,
     triggerScenario,
+    updatePolicy,
   ]);
 
   const filtered = useMemo(() => {

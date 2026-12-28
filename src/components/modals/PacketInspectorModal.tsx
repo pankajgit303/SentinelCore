@@ -129,9 +129,9 @@ export function PacketInspectorModal() {
                     </span>
                   </div>
                   <div className="mt-0.5 font-mono text-[10px] text-slate-400 truncate">
-                    Frame #{dissection.frameNumber} · {dissection.protocol} {dissection.srcIp}:
-                    {dissection.srcPort} ({dissection.asn}) → {dissection.dstIp}:
-                    {dissection.dstPort} · {dissection.mitreId}
+                    Frame #{dissection.frameNumber} · {dissection.capturedAt} ·{' '}
+                    {dissection.protocol} {dissection.srcIp}:{dissection.srcPort} ({dissection.asn}) →{' '}
+                    {dissection.dstIp}:{dissection.dstPort} · {dissection.mitreId}
                   </div>
                 </div>
               </div>
@@ -204,6 +204,19 @@ export function PacketInspectorModal() {
                     <span className="font-mono text-[10.5px] font-semibold text-slate-100">
                       {dissection.signatureName}
                     </span>
+                  </div>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                    {dissection.complianceTags.map((tag) => (
+                      <span
+                        key={tag}
+                        className="rounded border border-[#38BDF8]/30 bg-[#38BDF8]/12 px-1.5 py-px font-mono text-[8.5px] font-semibold text-[#38BDF8]"
+                      >
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                  <div className="mt-1 font-mono text-[9.5px] text-slate-300">
+                    CERT-In Category: {dissection.certInCategory}
                   </div>
                   {dissection.highlights.length > 0 && (
                     <ul className="mt-1.5 space-y-1 font-mono text-[9.5px] text-slate-300">

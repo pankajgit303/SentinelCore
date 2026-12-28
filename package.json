@@ -1,8 +1,8 @@
 {
   "name": "sentinelcore-3d",
   "private": true,
-  "version": "2.0.0",
-  "description": "SentinelCore 3D — real-world 3D cyber threat map, tactical spatial SOC command center and AI SOC Copilot.",
+  "version": "2.5.0",
+  "description": "SentinelCore 3D v2.5 — India Sovereign Spatial SOC, CERT-In 6h SLA compliance engine, real-world 3D cyber threat map and AI SOC Copilot.",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",

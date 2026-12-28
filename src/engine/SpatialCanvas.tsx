@@ -175,11 +175,11 @@ export function SpatialCanvas({
         const [px, py, pz] = computeGlobeFocusPosition(
           sc.targetHubId,
           globeSpinYRef.current,
-          getGlobeResponsiveDistance(28.5, w, h),
+          getGlobeResponsiveDistance(21.5, w, h),
         );
-        rig.flyTo({ x: px, y: py, z: pz }, { x: 0, y: 0, z: 0 }, 3.4);
+        rig.flyTo({ x: px, y: py, z: pz }, { x: 0, y: 0, z: 0 }, 4.4);
       } else {
-        const preset = GLOBE_CAMERA_PRESETS['global-orbit'];
+        const preset = GLOBE_CAMERA_PRESETS['india-focus'];
         const [x, y, z] = latLonToVector3(
           preset.lat,
           preset.lon,
@@ -217,7 +217,7 @@ export function SpatialCanvas({
         const [px, py, pz] = computeGlobeFocusPosition(
           targetHub,
           globeSpinYRef.current,
-          getGlobeResponsiveDistance(22.0, w, h),
+          getGlobeResponsiveDistance(18.6, w, h),
         );
         rig.flyTo({ x: px, y: py, z: pz }, { x: 0, y: 0, z: 0 }, 4.6);
         return;
@@ -242,7 +242,11 @@ export function SpatialCanvas({
     const [px, py, pz] = computeGlobeFocusPosition(
       focusGeoHubId,
       globeSpinYRef.current,
-      getGlobeResponsiveDistance(24.5, w, h),
+      getGlobeResponsiveDistance(
+        GEO_HUB_MAP[focusGeoHubId]?.type === 'datacenter' ? 18.4 : 24.5,
+        w,
+        h,
+      ),
     );
     rig.flyTo({ x: px, y: py, z: pz }, { x: 0, y: 0, z: 0 }, 4.6);
   }, [focusGeoHubId, focusGeoNonce]);
@@ -330,9 +334,9 @@ export function SpatialCanvas({
 
     const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 240);
     const initPos = latLonToVector3(
-      GLOBE_CAMERA_PRESETS['global-orbit'].lat,
-      GLOBE_CAMERA_PRESETS['global-orbit'].lon,
-      getGlobeResponsiveDistance(GLOBE_CAMERA_PRESETS['global-orbit'].distance, width, height),
+      GLOBE_CAMERA_PRESETS['india-focus'].lat,
+      GLOBE_CAMERA_PRESETS['india-focus'].lon,
+      getGlobeResponsiveDistance(GLOBE_CAMERA_PRESETS['india-focus'].distance, width, height),
     );
     camera.position.set(initPos[0], initPos[1], initPos[2]);
 
@@ -451,51 +455,75 @@ export function SpatialCanvas({
       dynamicGlobeArcs = [];
     };
 
-    const rebuildDynamicGlobeArcs = (scenarioId: string | null, blockedCountries: string[]) => {
+    const rebuildDynamicGlobeArcs = (
+      scenarioId: string | null,
+      blockedCountries: string[],
+      dataLocalizationLock: boolean,
+    ) => {
       clearDynamicGlobeArcs();
       if (!scenarioId) return;
       const sc = ATTACK_SCENARIOS[scenarioId as keyof typeof ATTACK_SCENARIOS];
       if (!sc) return;
-      const dst = globeWorld.hubRigs.get(sc.targetHubId);
-      if (!dst) return;
+      const primaryDc = globeWorld.hubRigs.get(sc.targetHubId);
+      if (!primaryDc) return;
+      const secondaryDc = sc.secondaryTargetHubId
+        ? globeWorld.hubRigs.get(sc.secondaryTargetHubId)
+        : undefined;
 
       const blockedSet = new Set(blockedCountries);
       const origins = [sc.originHubId, ...sc.secondaryOriginHubIds];
-      origins.forEach((originId, idx) => {
-        const src = globeWorld.hubRigs.get(originId);
-        if (!src) return;
-        const isBlocked = !sc.isFalsePositive && blockedSet.has(src.hub.countryCode);
-        const fullCurve = buildGeoArcCurve(src.surfacePos, dst.surfacePos, 0.48 + idx * 0.26);
 
-        // When Geo-IP blocked, truncate tube at t = 0.84 where it slams into the perimeter shield
+      origins.forEach((originId, idx) => {
+        const externalHub = globeWorld.hubRigs.get(originId);
+        if (!externalHub) return;
+        const indianHub = idx === 1 && secondaryDc ? secondaryDc : primaryDc;
+        const isOutbound = Boolean(sc.isOutboundExfiltration);
+
+        // For outbound exfiltration, arc travels FROM Indian Hub -> Foreign C2 Sinkhole!
+        const arcStart = isOutbound ? indianHub.surfacePos : externalHub.surfacePos;
+        const arcEnd = isOutbound ? externalHub.surfacePos : indianHub.surfacePos;
+
+        const isGeoBlocked = !sc.isFalsePositive && blockedSet.has(externalHub.hub.countryCode);
+        const isLocalizationLocked = !sc.isFalsePositive && isOutbound && dataLocalizationLock;
+        const isIntercepted = isLocalizationLocked || isGeoBlocked;
+        const stopT = isLocalizationLocked ? 0.24 : 0.84;
+
+        const fullCurve = buildGeoArcCurve(arcStart, arcEnd, 0.46 + idx * 0.24);
         let renderCurve = fullCurve;
         let deflectRing: THREE.Mesh | undefined;
-        if (isBlocked) {
+
+        if (isIntercepted) {
           const p0 = fullCurve.getPoint(0);
-          const pMid = fullCurve.getPoint(0.42);
-          const pStop = fullCurve.getPoint(0.84);
+          const pMid = fullCurve.getPoint(stopT * 0.5);
+          const pStop = fullCurve.getPoint(stopT);
           renderCurve = new THREE.QuadraticBezierCurve3(p0, pMid, pStop);
 
           const ringMat = new THREE.MeshBasicMaterial({
-            color: '#10B981',
+            color: isLocalizationLocked ? '#F59E0B' : '#10B981',
             transparent: true,
-            opacity: 0.88,
+            opacity: 0.92,
             side: THREE.DoubleSide,
             depthWrite: false,
             blending: THREE.AdditiveBlending,
           });
-          deflectRing = new THREE.Mesh(new THREE.RingGeometry(0.18, 0.36, 28), ringMat);
+          deflectRing = new THREE.Mesh(new THREE.RingGeometry(0.18, 0.38, 28), ringMat);
           deflectRing.position.copy(pStop);
           deflectRing.quaternion.setFromUnitVectors(_upVec, pStop.clone().normalize());
           deflectRing.rotateX(Math.PI / 2);
           globeWorld.dynamicAttackGroup.add(deflectRing);
         }
 
-        const tubeGeo = new THREE.TubeGeometry(renderCurve, 44, idx === 0 ? 0.068 : 0.048, 8, false);
+        const tubeGeo = new THREE.TubeGeometry(
+          renderCurve,
+          44,
+          idx === 0 ? 0.064 : 0.046,
+          8,
+          false,
+        );
         const mat = new THREE.MeshBasicMaterial({
           color: sc.isFalsePositive ? '#F59E0B' : '#FF2A55',
           transparent: true,
-          opacity: isBlocked ? 0.55 : idx === 0 ? 0.86 : 0.62,
+          opacity: isIntercepted ? 0.58 : idx === 0 ? 0.86 : 0.62,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
         });
@@ -503,10 +531,10 @@ export function SpatialCanvas({
         globeWorld.dynamicAttackGroup.add(tube);
         dynamicGlobeArcs.push({
           sourceHubId: originId,
-          targetHubId: sc.targetHubId,
-          countryCode: src.hub.countryCode,
-          blocked: isBlocked,
-          curve: fullCurve,
+          targetHubId: indianHub.hub.id,
+          countryCode: externalHub.hub.countryCode,
+          blocked: isIntercepted,
+          curve: renderCurve,
           tube,
           mat,
           deflectRing,
@@ -994,23 +1022,33 @@ export function SpatialCanvas({
           state.metrics.globalTrafficGbps,
         );
 
-        // Rebuild dynamic attack strike tubes when scenario or blocklist changes
-        const desiredArcKey = `${state.activeScenarioId ?? 'none'}|${blockedKey}`;
+        // Rebuild dynamic attack strike tubes when scenario, blocklist, or Data Localization Lock changes
+        const desiredArcKey = `${state.activeScenarioId ?? 'none'}|${blockedKey}|${policy.dataLocalizationLock ? 'loc1' : 'loc0'}`;
         if (desiredArcKey !== dynamicGlobeArcKey) {
           dynamicGlobeArcKey = desiredArcKey;
-          rebuildDynamicGlobeArcs(state.activeScenarioId, policy.blockedCountries);
+          rebuildDynamicGlobeArcs(
+            state.activeScenarioId,
+            policy.blockedCountries,
+            policy.dataLocalizationLock,
+          );
         }
 
         const attackOrigins = activeScenario
           ? new Set([activeScenario.originHubId, ...activeScenario.secondaryOriginHubIds])
           : new Set<string>();
-        const targetHubId = activeScenario?.targetHubId ?? null;
+        const targetHubIds = new Set<string>();
+        if (activeScenario) {
+          targetHubIds.add(activeScenario.targetHubId);
+          if (activeScenario.secondaryTargetHubId) {
+            targetHubIds.add(activeScenario.secondaryTargetHubId);
+          }
+        }
         const blockedSet = new Set(policy.blockedCountries);
 
         // Animate Data Centers & Origin Hubs
         globeWorld.hubRigs.forEach((hubRig, hubId) => {
           const isDc = hubRig.hub.type === 'datacenter';
-          const isTarget = hubId === targetHubId;
+          const isTarget = targetHubIds.has(hubId);
           const isOrigin = attackOrigins.has(hubId);
           const isBlocked = !isDc && blockedSet.has(hubRig.hub.countryCode);
           const isSelected =
@@ -1143,8 +1181,7 @@ export function SpatialCanvas({
           for (let i = 0; i < count; i++) {
             const ap = globeWorld.attackPackets[i];
             const arcObj = dynamicGlobeArcs[ap.arcSlot % dynamicGlobeArcs.length];
-            const limitT = arcObj.blocked ? 0.84 : 1.0;
-            ap.t = (ap.t + dt * ap.speed) % limitT;
+            ap.t = (ap.t + dt * ap.speed) % 1.0;
             arcObj.curve.getPoint(ap.t, _scratchPos);
             const s = 1.12 + 0.25 * Math.sin(elapsed * 9 + i);
             _scratchScale.set(s, s, s);

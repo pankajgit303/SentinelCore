@@ -2,6 +2,12 @@ export type SpatialViewMode = 'global' | 'topology';
 
 export type DefensePosture = 'standard' | 'zero-trust' | 'lockdown';
 
+export type IndianComplianceFramework =
+  | 'CERT-In 6h Directive'
+  | 'NCIIPC CII'
+  | 'RBI CSF'
+  | 'DPDP Act 2023';
+
 export type KillChainPhaseId =
   | 'recon'
   | 'initial-access'
@@ -12,13 +18,14 @@ export type KillChainPhaseId =
 export interface AdminPolicySettings {
   autonomousMitigation: boolean;
   defensePosture: DefensePosture;
+  dataLocalizationLock: boolean; // India Sovereign DPDP / RBI cross-border egress lock
   autoRotateGlobe: boolean;
   show3dLabels: boolean;
   showRadarSweep: boolean;
   packetDensity: number; // 0.4 to 1.8
   demoAutopilot: boolean;
   ambientSoundscape: boolean;
-  blockedCountries: string[]; // ISO-3166 alpha-2 codes blocked at the perimeter
+  blockedCountries: string[]; // ISO-3166 alpha-2 codes blocked at the Indian sovereign perimeter
 }
 
 export type NodeLayer = 'core' | 'dmz' | 'internal';
@@ -72,7 +79,8 @@ export interface GeoHub {
   city: string;
   countryCode: string;
   country: string;
-  region: 'Americas' | 'EMEA' | 'APAC';
+  region: 'India Sovereign' | 'Americas' | 'EMEA' | 'APAC';
+  sector?: string;
   lat: number;
   lon: number;
   type: GeoHubType;
@@ -94,7 +102,7 @@ export type ScenarioId =
   | 'ransomware'
   | 'data-exfiltration'
   | 'phishing'
-  | 'script-exec'
+  | 'subsea-c2'
   | 'false-positive';
 
 export type ThreatLevel = 'NOMINAL' | 'ELEVATED' | 'CRITICAL BREACH';
@@ -125,8 +133,8 @@ export type PayloadSignature =
   | 'smb-psexec'
   | 'c2-exfil'
   | 'phishing-macro'
-  | 'powershell-c2'
-  | 'benign-cdn';
+  | 'subsea-c2-beacon'
+  | 'benign-festive';
 
 export interface AttackScenario {
   id: ScenarioId;
@@ -144,6 +152,11 @@ export interface AttackScenario {
   originHubId: string;
   secondaryOriginHubIds: string[];
   targetHubId: string;
+  secondaryTargetHubId?: string;
+  isOutboundExfiltration?: boolean;
+  certInCategory: string;
+  complianceTags: IndianComplianceFramework[];
+  regulatoryImpact: string;
   sourceCity: string;
   sourceCountryCode: string;
   sourceAsn: string;
@@ -196,11 +209,18 @@ export interface SiemEvent {
   scenarioId?: ScenarioId;
 }
 
-export type TimelineEventKind = 'recon' | 'detect' | 'hop' | 'ioc' | 'escalate' | 'contain' | 'block';
+export type TimelineEventKind =
+  | 'recon'
+  | 'detect'
+  | 'hop'
+  | 'ioc'
+  | 'escalate'
+  | 'contain'
+  | 'block';
 
 export interface TimelineEvent {
   id: string;
-  offsetSec: number; // seconds relative to detection (negative = retro-hunted pre-detection activity)
+  offsetSec: number;
   phase: KillChainPhaseId;
   kind: TimelineEventKind;
   title: string;
@@ -217,6 +237,9 @@ export interface CopilotAnalysis {
   engine: 'gemini-2.5-flash' | 'sentinel-local-engine';
   originLabel: string;
   targetDataCenter: string;
+  certInCategory: string;
+  complianceTags: IndianComplianceFramework[];
+  regulatoryImpact: string;
   iocs: ThreatIoc[];
   recommendedPlaybook: PlaybookId;
   reasoningTrace: string[];
@@ -232,7 +255,13 @@ export interface CopilotChatMessage {
 
 export interface IncidentReport {
   incidentId: string;
-  generatedAt: string;
+  generatedAtIst: string;
+  discoveryTimeIst: string;
+  containmentTimeIst: string;
+  certInCategory: string;
+  complianceTags: IndianComplianceFramework[];
+  slaDeadlineStatus: string;
+  dpdpRbiImpactSummary: string;
   scenarioName: string;
   mitreId: string;
   cvss: number;
@@ -240,8 +269,13 @@ export interface IncidentReport {
   originLocation: string;
   sourceAsn: string;
   targetDataCenter: string;
+  affectedHubSector: string;
   actionTaken: string;
-  outcome: 'MITIGATED' | 'DISMISSED_FALSE_POSITIVE' | 'INCORRECT_CONTAINMENT' | 'ACTIVE_INVESTIGATION';
+  outcome:
+    | 'MITIGATED'
+    | 'DISMISSED_FALSE_POSITIVE'
+    | 'INCORRECT_CONTAINMENT'
+    | 'ACTIVE_INVESTIGATION';
   analystAssessment: string;
   affectedNodes: string[];
   iocs: ThreatIoc[];
@@ -272,7 +306,13 @@ export interface TelemetryMetrics {
 
 export type CameraPresetId = 'overview' | 'dmz' | 'vault' | 'focus-threat';
 
-export type GlobeCameraPresetId = 'global-orbit' | 'americas' | 'emea' | 'apac' | 'focus-threat';
+export type GlobeCameraPresetId =
+  | 'india-focus'
+  | 'global-orbit'
+  | 'west-bfsi'
+  | 'north-gov'
+  | 'south-cloud'
+  | 'focus-threat';
 
 export interface SocState {
   threatLevel: ThreatLevel;
@@ -280,6 +320,7 @@ export interface SocState {
   mitigatedScenarioId: ScenarioId | null;
   resolvedScenarioIds: ScenarioId[];
   attackStartedAtMs: number | null;
+  certInSlaStartedAtMs: number | null; // Live 6-hour CERT-In SLA timer (null for nominal or false positive)
   killChainStep: number; // 0 = idle, 1..4 = active phases, 5 = contained
   mitigationEventNonce: number;
   mitigationTargetIds: string[];
@@ -292,6 +333,7 @@ export interface SocState {
   timeline: TimelineEvent[];
   timelineScenarioId: ScenarioId | null;
   geoBlockedOrigin: boolean;
+  localizationIntercepted: boolean;
   lastIncidentReport: IncidentReport | null;
 }
 

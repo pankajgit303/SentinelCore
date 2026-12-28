@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { AlertTriangle, CheckCircle2, Info, ShieldAlert, X } from 'lucide-react';
-import type { SocToast } from '../../store/useSocStore';
+import { useSocStore, type SocToast } from '../../store/useSocStore';
 
 interface ToastStackProps {
   toasts: SocToast[];
@@ -8,10 +8,14 @@ interface ToastStackProps {
 }
 
 export function ToastStack({ toasts, onDismiss }: ToastStackProps) {
+  const rightRailOpen = useSocStore((s) => s.rightRailOpen);
+
   return (
     <div
       aria-live="polite"
-      className="pointer-events-none fixed top-[66px] right-16 z-40 hidden sm:flex w-[300px] flex-col gap-1.5"
+      className={`pointer-events-none fixed bottom-[98px] z-40 hidden sm:flex w-[288px] flex-col gap-1.5 transition-[right] duration-200 ${
+        rightRailOpen ? 'right-4 lg:right-[334px]' : 'right-16'
+      }`}
     >
       <AnimatePresence initial={false}>
         {toasts.map((toast) => {

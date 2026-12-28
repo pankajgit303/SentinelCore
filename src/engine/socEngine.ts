@@ -15,10 +15,11 @@ import type {
   TimelineEvent,
   TopologyNode,
 } from '../types/soc';
+import { formatIST, formatISTFull } from '../utils/timeUtils';
 
-const BASELINE_PACKETS_PER_SEC = 14820;
-const BASELINE_TRAFFIC_GBPS = 12.4;
-const BASELINE_BLOCKED_PER_MIN = 142;
+const BASELINE_PACKETS_PER_SEC = 16420;
+const BASELINE_TRAFFIC_GBPS = 14.2;
+const BASELINE_BLOCKED_PER_MIN = 168;
 const SPARKLINE_POINTS = 18;
 const MAX_SIEM_EVENTS = 60;
 
@@ -41,14 +42,6 @@ function nextEventId(prefix = 'evt'): string {
   return `${prefix}-${eventCounter}`;
 }
 
-export function formatUtcTime(isoString: string): string {
-  const d = new Date(isoString);
-  const hh = String(d.getUTCHours()).padStart(2, '0');
-  const mm = String(d.getUTCMinutes()).padStart(2, '0');
-  const ss = String(d.getUTCSeconds()).padStart(2, '0');
-  return `${hh}:${mm}:${ss}Z`;
-}
-
 function cloneNodes(nodes: TopologyNode[]): TopologyNode[] {
   return nodes.map((n) => ({
     ...n,
@@ -63,17 +56,18 @@ function nodeName(id: string, short = false): string {
 }
 
 function pushSparkline(series: number[], nextVal: number): number[] {
-  const trimmed = series.length >= SPARKLINE_POINTS ? series.slice(series.length - SPARKLINE_POINTS + 1) : [...series];
+  const trimmed =
+    series.length >= SPARKLINE_POINTS ? series.slice(series.length - SPARKLINE_POINTS + 1) : [...series];
   trimmed.push(Number(nextVal.toFixed(1)));
   return trimmed;
 }
 
 function createInitialSparklines(): TelemetrySparklines {
   return {
-    trafficGbps: [11.6, 12.1, 11.9, 12.4, 12.8, 12.2, 12.5, 11.8, 12.3, 12.6, 12.1, 12.9, 12.4, 12.0, 12.5, 12.7, 12.2, 12.4],
-    riskIndex: [12, 14, 11, 13, 15, 12, 13, 11, 14, 12, 13, 15, 12, 11, 13, 14, 12, 13],
-    blockedPerMin: [128, 134, 141, 136, 149, 138, 144, 132, 146, 151, 139, 143, 137, 145, 148, 140, 144, 142],
-    mttdSeconds: [1.3, 1.2, 1.2, 1.1, 1.3, 1.2, 1.2, 1.1, 1.2, 1.3, 1.2, 1.1, 1.2, 1.2, 1.1, 1.2, 1.2, 1.2],
+    trafficGbps: [13.6, 14.1, 13.9, 14.4, 14.8, 14.2, 14.5, 13.8, 14.3, 14.6, 14.1, 14.9, 14.4, 14.0, 14.5, 14.7, 14.2, 14.2],
+    riskIndex: [12, 14, 11, 13, 15, 12, 13, 11, 14, 12, 13, 15, 12, 11, 13, 14, 12, 12],
+    blockedPerMin: [154, 162, 171, 165, 176, 168, 172, 160, 174, 179, 166, 170, 163, 172, 175, 167, 171, 168],
+    mttdSeconds: [1.3, 1.2, 1.2, 1.1, 1.3, 1.2, 1.2, 1.1, 1.2, 1.3, 1.2, 1.1, 1.2, 1.2, 1.1, 1.2, 1.2, 1.1],
   };
 }
 
@@ -99,6 +93,7 @@ export function computeTelemetryMetrics(
   prevSparklines?: TelemetrySparklines,
   posture: DefensePosture = 'zero-trust',
   geoBlockedOrigin = false,
+  localizationIntercepted = false,
 ): TelemetryMetrics {
   const scenario = activeScenarioId ? ATTACK_SCENARIOS[activeScenarioId] : null;
   const mods = getPostureModifiers(posture);
@@ -107,7 +102,7 @@ export function computeTelemetryMetrics(
 
   const avgHealth = nodes.reduce((acc, n) => acc + n.health, 0) / nodes.length;
   const rawIntegrity = scenario
-    ? Math.max(42, Math.round(avgHealth - scenario.integrityPenalty * 0.35))
+    ? Math.max(42, Math.round(avgHealth - scenario.integrityPenalty * (localizationIntercepted ? 0.16 : 0.35)))
     : Math.round(avgHealth);
   const systemIntegrity = Math.max(0, Math.min(100, rawIntegrity));
 
@@ -115,25 +110,32 @@ export function computeTelemetryMetrics(
   const packetsPerSec = Math.max(1200, Math.round(BASELINE_PACKETS_PER_SEC * multiplier + jitterOffset));
 
   const gbpsJitter = (jitterOffset / 700) * 1.1;
-  const spike = scenario ? scenario.trafficSpikeGbps * (geoBlockedOrigin ? 0.55 : 1) : 0;
+  const attenuation = localizationIntercepted ? 0.25 : geoBlockedOrigin ? 0.55 : 1;
+  const spike = scenario ? scenario.trafficSpikeGbps * attenuation : 0;
   const globalTrafficGbps = Number(Math.max(4.5, BASELINE_TRAFFIC_GBPS + spike + gbpsJitter).toFixed(1));
 
   const baseRisk = scenario ? scenario.riskIndexSpike : 14;
   const riskJitter = Math.round((jitterOffset / 700) * 3);
+  const mitigationBonus =
+    (geoBlockedOrigin && scenario ? 8 : 0) + (localizationIntercepted && scenario ? 22 : 0);
   const threatRiskIndex = Math.max(
     4,
-    Math.min(100, baseRisk + mods.riskDelta + riskJitter - (geoBlockedOrigin && scenario ? 8 : 0)),
+    Math.min(100, baseRisk + mods.riskDelta + riskJitter - mitigationBonus),
   );
 
   const blockedBase = scenario
     ? scenario.isFalsePositive
-      ? 195
+      ? 210
       : Math.round(BASELINE_BLOCKED_PER_MIN * (2.6 + scenario.packetMultiplier * 0.7))
     : BASELINE_BLOCKED_PER_MIN;
   const blockedPerMin = Math.max(
     20,
     Math.round(
-      blockedBase * mods.blockedMultiplier * (geoBlockedOrigin ? 1.3 : 1) + Math.round(jitterOffset * 0.04),
+      blockedBase *
+        mods.blockedMultiplier *
+        (geoBlockedOrigin ? 1.3 : 1) *
+        (localizationIntercepted ? 1.45 : 1) +
+        Math.round(jitterOffset * 0.04),
     ),
   );
 
@@ -171,58 +173,58 @@ export function computeTelemetryMetrics(
 
 export function createInitialSocState(nowIso = new Date().toISOString()): SocState {
   const nodes = cloneNodes(INITIAL_TOPOLOGY_NODES);
-  const ts = formatUtcTime(nowIso);
+  const ts = formatIST(nowIso);
   const initialEvents: SiemEvent[] = [
     {
       id: nextEventId(),
       timestamp: ts,
-      sourceIp: '203.0.113.10',
-      sourceCity: 'Ashburn, Virginia',
-      sourceCountryCode: 'US',
-      sourceAsn: 'AS14618',
-      sourceHubId: 'dc-us-east',
-      targetHubId: 'dc-us-east',
-      targetHubName: 'US-East (Virginia)',
+      sourceIp: '103.21.58.10',
+      sourceCity: 'Mumbai',
+      sourceCountryCode: 'IN',
+      sourceAsn: 'AS55836',
+      sourceHubId: 'dc-in-west',
+      targetHubId: 'dc-in-west',
+      targetHubName: 'IN-West (Mumbai)',
       targetNodeId: 'sentinel-core',
       targetNodeName: 'Sentinel Core',
       severity: 'INFO',
       cvss: 0.0,
-      mitreId: 'BASELINE',
-      message: `Global zero-trust behavioral mesh synchronized across ${DATA_CENTERS.length} Data Centers & 9 internal zones`,
+      mitreId: 'CERT-IN-OK',
+      message: `India Sovereign zero-trust mesh synchronized across ${DATA_CENTERS.length} Indian Data Centers (Mumbai, Delhi NCR, Bengaluru, Hyderabad, Chennai, Kolkata)`,
     },
     {
       id: nextEventId(),
       timestamp: ts,
-      sourceIp: '198.51.100.24',
-      sourceCity: 'Frankfurt',
-      sourceCountryCode: 'DE',
-      sourceAsn: 'AS24940',
-      sourceHubId: 'dc-eu-central',
-      targetHubId: 'dc-eu-central',
-      targetHubName: 'EU-Central (Frankfurt)',
-      targetNodeId: 'waf-balancer',
-      targetNodeName: 'WAF / LB',
+      sourceIp: '103.27.9.14',
+      sourceCity: 'Delhi NCR',
+      sourceCountryCode: 'IN',
+      sourceAsn: 'AS4755',
+      sourceHubId: 'dc-in-north',
+      targetHubId: 'dc-in-north',
+      targetHubName: 'IN-North (Delhi NCR)',
+      targetNodeId: 'iam-vault',
+      targetNodeName: 'IAM Vault',
       severity: 'INFO',
       cvss: 0.0,
-      mitreId: 'TLS-AUDIT',
-      message: 'mTLS certificate chain & BGP RPKI signatures verified across EMEA edge ingress',
+      mitreId: 'NCIIPC-SYNC',
+      message: 'NCIIPC Protected System mTLS & BGP RPKI route validation verified at Delhi NCR & Chennai Subsea ingress',
     },
     {
       id: nextEventId(),
       timestamp: ts,
       sourceIp: '10.10.99.5',
-      sourceCity: 'Singapore',
-      sourceCountryCode: 'SG',
-      sourceAsn: 'AS13335',
-      sourceHubId: 'dc-ap-southeast',
-      targetHubId: 'dc-ap-southeast',
-      targetHubName: 'AP-Southeast (Singapore)',
+      sourceCity: 'Bengaluru',
+      sourceCountryCode: 'IN',
+      sourceAsn: 'AS16509',
+      sourceHubId: 'dc-in-south',
+      targetHubId: 'dc-in-west',
+      targetHubName: 'IN-West (Mumbai)',
       targetNodeId: 'core-db',
-      targetNodeName: 'Core DB',
+      targetNodeName: 'Sovereign DB',
       severity: 'INFO',
       cvss: 0.0,
-      mitreId: 'DLP-OK',
-      message: 'AES-256-GCM vault integrity check passed (0 unauthorized outbound egress sockets)',
+      mitreId: 'DPDP-LOCAL',
+      message: 'RBI & DPDP Act 2023 Data Localization audit clean (0 cross-border PII egress flows)',
     },
   ];
 
@@ -232,6 +234,7 @@ export function createInitialSocState(nowIso = new Date().toISOString()): SocSta
     mitigatedScenarioId: null,
     resolvedScenarioIds: [],
     attackStartedAtMs: null,
+    certInSlaStartedAtMs: null,
     killChainStep: 0,
     mitigationEventNonce: 0,
     mitigationTargetIds: [],
@@ -244,12 +247,17 @@ export function createInitialSocState(nowIso = new Date().toISOString()): SocSta
     timeline: [],
     timelineScenarioId: null,
     geoBlockedOrigin: false,
+    localizationIntercepted: false,
     lastIncidentReport: null,
   };
 }
 
-/** Builds the retro-hunted + detection forensic timeline for a freshly detected scenario. */
-function buildDetectionTimeline(scenario: AttackScenario, mttd: number, geoBlocked: boolean): TimelineEvent[] {
+function buildDetectionTimeline(
+  scenario: AttackScenario,
+  mttd: number,
+  geoBlocked: boolean,
+  localizationIntercepted: boolean,
+): TimelineEvent[] {
   const targetHub = GEO_HUB_MAP[scenario.targetHubId];
   const events: TimelineEvent[] = [];
   const stage = scenario.killChainStage;
@@ -261,8 +269,8 @@ function buildDetectionTimeline(scenario: AttackScenario, mttd: number, geoBlock
         offsetSec: -stage * 41,
         phase: 'recon',
         kind: 'recon',
-        title: `Reconnaissance from ${scenario.sourceCity}`,
-        detail: `${scenario.attackerIp} (${scenario.sourceAsn}) enumerated ${targetHub?.name ?? scenario.targetHubId} edge services on TCP/${scenario.targetPort}.`,
+        title: `Cross-border recon from ${scenario.sourceCity}`,
+        detail: `${scenario.attackerIp} (${scenario.sourceAsn}) probed ${targetHub?.name ?? scenario.targetHubId} sovereign perimeter on ${scenario.protocol}/${scenario.targetPort}.`,
         hubId: scenario.originHubId,
       });
     }
@@ -272,7 +280,7 @@ function buildDetectionTimeline(scenario: AttackScenario, mttd: number, geoBlock
         offsetSec: -(stage - 1) * 23,
         phase: 'initial-access',
         kind: 'hop',
-        title: `Initial access · ${nodeName(scenario.entryNodeId, true)}`,
+        title: `Initial foothold · ${nodeName(scenario.entryNodeId, true)}`,
         detail: scenario.siemTemplates[0]?.message ?? scenario.summary,
         nodeId: scenario.entryNodeId,
         hubId: scenario.targetHubId,
@@ -284,7 +292,7 @@ function buildDetectionTimeline(scenario: AttackScenario, mttd: number, geoBlock
         offsetSec: -(stage - 2) * 11,
         phase: 'execution-lateral',
         kind: 'hop',
-        title: `Lateral hop → ${nodeName(scenario.affectedNodeIds[1] ?? scenario.entryNodeId, true)}`,
+        title: `Lateral spread → ${nodeName(scenario.affectedNodeIds[1] ?? scenario.entryNodeId, true)}`,
         detail: scenario.siemTemplates[1]?.message ?? scenario.summary,
         nodeId: scenario.affectedNodeIds[1],
       });
@@ -295,7 +303,7 @@ function buildDetectionTimeline(scenario: AttackScenario, mttd: number, geoBlock
         offsetSec: -4,
         phase: 'exfiltration',
         kind: 'escalate',
-        title: 'Egress channel established',
+        title: 'Cross-border egress tunnel opened',
         detail: scenario.siemTemplates[2]?.message ?? scenario.summary,
         nodeId: scenario.affectedNodeIds[2],
       });
@@ -307,20 +315,34 @@ function buildDetectionTimeline(scenario: AttackScenario, mttd: number, geoBlock
     offsetSec: 0,
     phase: phaseForStep(stage),
     kind: 'detect',
-    title: scenario.isFalsePositive ? 'Anomaly flagged for triage' : `Detection · ${scenario.mitreId}`,
-    detail: `SentinelCore behavioral mesh raised ${scenario.severity.toUpperCase()} (CVSS ${scenario.cvss.toFixed(1)}) — MTTD ${mttd.toFixed(1)}s.`,
+    title: scenario.isFalsePositive
+      ? 'Festive peak surge flagged for triage (CERT-In Exempt)'
+      : `CERT-In 6h SLA Started · ${scenario.mitreId}`,
+    detail: scenario.isFalsePositive
+      ? `UPI/CDN surge verified against capacity window (CVSS ${scenario.cvss.toFixed(1)}) — SLA clock not triggered.`
+      : `SentinelCore raised ${scenario.severity.toUpperCase()} (CVSS ${scenario.cvss.toFixed(1)}, MTTD ${mttd.toFixed(1)}s) — CERT-In 6-hour mandatory reporting timer active.`,
     nodeId: scenario.entryNodeId,
     hubId: scenario.targetHubId,
   });
 
-  if (geoBlocked) {
+  if (localizationIntercepted) {
+    events.push({
+      id: nextEventId('tl'),
+      offsetSec: 0.3,
+      phase: phaseForStep(stage),
+      kind: 'block',
+      title: 'Sovereign Data Localization Lock intercepted egress',
+      detail: `Outbound KYC/UPI shards toward ${scenario.sourceCountryCode} (${scenario.sourceAsn}) blocked at Indian DPDP/RBI perimeter.`,
+      hubId: scenario.targetHubId,
+    });
+  } else if (geoBlocked) {
     events.push({
       id: nextEventId('tl'),
       offsetSec: 0.4,
       phase: phaseForStep(stage),
       kind: 'block',
-      title: `Geo-IP perimeter drop · ${scenario.sourceCountryCode}`,
-      detail: `Primary vector ${scenario.attackerIp} rejected by Geo-IP blocklist; secondary relays still active.`,
+      title: `Sovereign Geo-IP drop · ${scenario.sourceCountryCode}`,
+      detail: `Primary cross-border vector ${scenario.attackerIp} rejected at NIXI/BGP edge; secondary relays active.`,
       hubId: scenario.originHubId,
     });
   }
@@ -330,7 +352,7 @@ function buildDetectionTimeline(scenario: AttackScenario, mttd: number, geoBlock
     offsetSec: 1.2,
     phase: phaseForStep(stage),
     kind: 'ioc',
-    title: `IOC extraction · ${scenario.iocs.length} indicators`,
+    title: `CERT-In IOC package · ${scenario.iocs.length} indicators`,
     detail: scenario.iocs.map((i) => i.value).slice(0, 3).join(' · '),
     hubId: scenario.originHubId,
   });
@@ -345,11 +367,17 @@ export function triggerScenario(
   nowMs = Date.now(),
   posture: DefensePosture = 'zero-trust',
   blockedCountries: string[] = [],
+  dataLocalizationLock = true,
 ): SocState {
   const scenario = ATTACK_SCENARIOS[scenarioId];
   const affectedSet = new Set(scenario.affectedNodeIds);
   const targetHub = GEO_HUB_MAP[scenario.targetHubId];
-  const geoBlocked = !scenario.isFalsePositive && blockedCountries.includes(scenario.sourceCountryCode);
+  const geoBlocked =
+    !scenario.isFalsePositive && blockedCountries.includes(scenario.sourceCountryCode);
+  const localizationIntercepted =
+    !scenario.isFalsePositive &&
+    Boolean(scenario.isOutboundExfiltration) &&
+    dataLocalizationLock;
 
   const updatedNodes = cloneNodes(INITIAL_TOPOLOGY_NODES).map((node) => {
     if (!affectedSet.has(node.id)) {
@@ -360,11 +388,23 @@ export function triggerScenario(
       return {
         ...node,
         status: 'warning' as const,
-        health: isEntry ? 88 : 92,
+        health: isEntry ? 92 : 95,
         trafficLoad: Math.min(96, node.trafficLoad + (isEntry ? 38 : 26)),
-        cpu: Math.min(92, node.cpu + 28),
+        cpu: Math.min(90, node.cpu + 26),
         memory: Math.min(86, node.memory + 14),
-        activeConnections: Math.round(node.activeConnections * 2.1),
+        activeConnections: Math.round(node.activeConnections * 2.2),
+      };
+    }
+
+    if (localizationIntercepted && node.id === 'edge-api') {
+      return {
+        ...node,
+        status: 'shielded' as const,
+        health: 94,
+        trafficLoad: Math.min(82, node.trafficLoad + 18),
+        cpu: Math.min(78, node.cpu + 16),
+        memory: node.memory,
+        activeConnections: node.activeConnections,
       };
     }
 
@@ -379,7 +419,7 @@ export function triggerScenario(
     };
   });
 
-  const ts = formatUtcTime(nowIso);
+  const ts = formatIST(nowIso);
   const newLogs: SiemEvent[] = scenario.siemTemplates.map((tpl, idx) => {
     const targetId = scenario.affectedNodeIds[idx % scenario.affectedNodeIds.length];
     const targetNode = updatedNodes.find((n) => n.id === targetId);
@@ -403,7 +443,26 @@ export function triggerScenario(
     };
   });
 
-  if (geoBlocked) {
+  if (localizationIntercepted) {
+    newLogs.unshift({
+      id: nextEventId(),
+      timestamp: ts,
+      sourceIp: targetHub?.ip ?? '103.21.58.10',
+      sourceCity: targetHub?.city ?? 'Mumbai',
+      sourceCountryCode: 'IN',
+      sourceAsn: targetHub?.asn ?? 'AS55836',
+      sourceHubId: scenario.targetHubId,
+      targetHubId: scenario.targetHubId,
+      targetHubName: targetHub?.name ?? scenario.targetHubId,
+      targetNodeId: 'edge-api',
+      targetNodeName: 'Banking API',
+      severity: 'WARN',
+      cvss: scenario.cvss,
+      mitreId: 'DPDP-LOCK',
+      message: `Data Localization Lock (India Sovereign) intercepted outbound PII/UPI egress toward ${scenario.sourceCountryCode} (${scenario.sourceAsn}) — execute Zero-Trust Shield to terminate rogue pod`,
+      scenarioId,
+    });
+  } else if (geoBlocked) {
     newLogs.unshift({
       id: nextEventId(),
       timestamp: ts,
@@ -415,17 +474,25 @@ export function triggerScenario(
       targetHubId: scenario.targetHubId,
       targetHubName: targetHub?.name ?? scenario.targetHubId,
       targetNodeId: 'pub-gateway',
-      targetNodeName: 'Internet GW',
+      targetNodeName: 'Subsea GW',
       severity: 'WARN',
       cvss: scenario.cvss,
       mitreId: 'GEO-BLOCK',
-      message: `Geo-IP policy dropped primary vector from ${scenario.sourceCountryCode} (${scenario.sourceAsn}) — secondary relays rerouting`,
+      message: `Sovereign Geo-IP policy dropped primary vector from ${scenario.sourceCountryCode} (${scenario.sourceAsn}) — secondary relays active`,
       scenarioId,
     });
   }
 
   const siemEvents = [...newLogs, ...state.siemEvents].slice(0, MAX_SIEM_EVENTS);
-  const metrics = computeTelemetryMetrics(updatedNodes, scenarioId, 0, state.metrics.sparklines, posture, geoBlocked);
+  const metrics = computeTelemetryMetrics(
+    updatedNodes,
+    scenarioId,
+    0,
+    state.metrics.sparklines,
+    posture,
+    geoBlocked,
+    localizationIntercepted,
+  );
 
   return {
     ...state,
@@ -433,6 +500,8 @@ export function triggerScenario(
     activeScenarioId: scenarioId,
     mitigatedScenarioId: null,
     attackStartedAtMs: nowMs,
+    // CERT-In 6-Hour mandatory SLA timer starts ONLY for real malicious incidents (never false positives)
+    certInSlaStartedAtMs: scenario.isFalsePositive ? null : nowMs,
     killChainStep: scenario.killChainStage,
     mitigationHubId: null,
     nodes: updatedNodes,
@@ -440,9 +509,15 @@ export function triggerScenario(
     severedLinkIds: [],
     siemEvents,
     metrics,
-    timeline: buildDetectionTimeline(scenario, metrics.mttdSeconds, geoBlocked),
+    timeline: buildDetectionTimeline(
+      scenario,
+      metrics.mttdSeconds,
+      geoBlocked,
+      localizationIntercepted,
+    ),
     timelineScenarioId: scenarioId,
     geoBlockedOrigin: geoBlocked,
+    localizationIntercepted,
   };
 }
 
@@ -462,16 +537,20 @@ export function executePlaybook(
   const affectedSet = new Set(scenario.affectedNodeIds);
   const targetHub = GEO_HUB_MAP[scenario.targetHubId];
 
-  const isFalsePositiveDismissed = scenario.isFalsePositive && playbookId === 'dismiss-false-positive';
-  const isIncorrectBlockOnBenign = scenario.isFalsePositive && playbookId !== 'dismiss-false-positive';
-  const isWrongDismissOnRealThreat = !scenario.isFalsePositive && playbookId === 'dismiss-false-positive';
-  const elapsedSecPrecise = state.attackStartedAtMs ? Math.max(0, (nowMs - state.attackStartedAtMs) / 1000) : 6;
+  const isFalsePositiveDismissed =
+    scenario.isFalsePositive && playbookId === 'dismiss-false-positive';
+  const isIncorrectBlockOnBenign =
+    scenario.isFalsePositive && playbookId !== 'dismiss-false-positive';
+  const isWrongDismissOnRealThreat =
+    !scenario.isFalsePositive && playbookId === 'dismiss-false-positive';
+  const elapsedSecPrecise = state.attackStartedAtMs
+    ? Math.max(0, (nowMs - state.attackStartedAtMs) / 1000)
+    : 6;
 
-  // Block false-positive dismissal on verified malicious threats
   if (isWrongDismissOnRealThreat) {
     const warningLog: SiemEvent = {
       id: nextEventId(),
-      timestamp: formatUtcTime(nowIso),
+      timestamp: formatIST(nowIso),
       sourceIp: scenario.attackerIp,
       sourceCity: scenario.sourceCity,
       sourceCountryCode: scenario.sourceCountryCode,
@@ -484,7 +563,7 @@ export function executePlaybook(
       severity: 'CRITICAL',
       cvss: scenario.cvss,
       mitreId: scenario.mitreId,
-      message: `Override blocked: verified malicious IOCs from ${scenario.sourceAsn} remain active. Execute containment playbook instead.`,
+      message: `Override blocked under CERT-In / NCIIPC policy: verified malicious IOCs from ${scenario.sourceAsn} remain active. Execute containment playbook instead.`,
       scenarioId: scenario.id,
     };
     return {
@@ -497,8 +576,9 @@ export function executePlaybook(
           offsetSec: Number(elapsedSecPrecise.toFixed(1)),
           phase: phaseForStep(state.killChainStep),
           kind: 'escalate',
-          title: 'Dismissal override rejected',
-          detail: 'Analyst attempted false-positive dismissal on verified malicious IOCs — policy engine blocked it.',
+          title: 'CERT-In policy blocked dismissal override',
+          detail:
+            'Analyst attempted false-positive dismissal on verified malicious IOCs — sovereign policy engine rejected override.',
         },
       ],
     };
@@ -507,7 +587,11 @@ export function executePlaybook(
   const updatedNodes = state.nodes.map((node) => {
     const baseline = INITIAL_TOPOLOGY_NODES.find((b) => b.id === node.id) ?? node;
     if (!affectedSet.has(node.id)) {
-      return { ...baseline, openPorts: [...baseline.openPorts], position: [...baseline.position] as [number, number, number] };
+      return {
+        ...baseline,
+        openPorts: [...baseline.openPorts],
+        position: [...baseline.position] as [number, number, number],
+      };
     }
 
     if (isFalsePositiveDismissed) {
@@ -522,7 +606,8 @@ export function executePlaybook(
     if (playbookId === 'isolate-host') {
       return {
         ...baseline,
-        status: node.id === scenario.entryNodeId ? ('isolated' as const) : ('shielded' as const),
+        status:
+          node.id === scenario.entryNodeId ? ('isolated' as const) : ('shielded' as const),
         health: 96,
         trafficLoad: Math.max(12, Math.round(baseline.trafficLoad * 0.45)),
       };
@@ -543,14 +628,14 @@ export function executePlaybook(
       : 'MITIGATED';
 
   const analystAssessment = isFalsePositiveDismissed
-    ? `Correct analyst decision: signed CDN traffic surge from ${scenario.sourceCity} (${scenario.sourceAsn}) whitelisted without interrupting production.`
+    ? `Exemplary analyst triage: verified festive Diwali/IPL UPI peak traffic on ${targetHub?.name ?? 'IN-West (Mumbai)'} allow-listed with zero payment downtime (CERT-In reporting exempt).`
     : isIncorrectBlockOnBenign
-      ? `Caution: ${playbook?.label ?? playbookId} was applied to a benign surge from ${scenario.sourceAsn}. Production traffic briefly throttled.`
-      : `Containment succeeded via ${playbook?.label ?? playbookId}. Blocked ${scenario.sourceAsn} (${scenario.sourceCity}) and shielded ${targetHub?.name ?? 'target hub'} across ${scenario.attackLinkIds.length} internal vectors.`;
+      ? `Caution: ${playbook?.label ?? playbookId} was applied to a verified festive UPI surge. Legitimate payment throughput briefly throttled.`
+      : `Containment succeeded via ${playbook?.label ?? playbookId}. Neutralized ${scenario.sourceAsn} (${scenario.sourceCity}) and shielded ${targetHub?.name ?? 'Indian hub'} well within CERT-In 6-hour SLA.`;
 
   const mitigationLog: SiemEvent = {
     id: nextEventId(),
-    timestamp: formatUtcTime(nowIso),
+    timestamp: formatIST(nowIso),
     sourceIp: scenario.attackerIp,
     sourceCity: scenario.sourceCity,
     sourceCountryCode: scenario.sourceCountryCode,
@@ -559,31 +644,45 @@ export function executePlaybook(
     targetHubId: scenario.targetHubId,
     targetHubName: targetHub?.name ?? scenario.targetHubId,
     targetNodeId: scenario.entryNodeId,
-    targetNodeName: updatedNodes.find((n) => n.id === scenario.entryNodeId)?.shortName ?? 'Sentinel Core',
+    targetNodeName:
+      updatedNodes.find((n) => n.id === scenario.entryNodeId)?.shortName ?? 'Sentinel Core',
     severity: isIncorrectBlockOnBenign ? 'WARN' : 'INFO',
     cvss: 0.0,
-    mitreId: isFalsePositiveDismissed ? 'FP-DISMISSED' : 'SOAR-CONTAINED',
+    mitreId: isFalsePositiveDismissed ? 'UPI-ALLOW' : 'CERT-IN-CONTAINED',
     message: `${playbook?.label ?? playbookId} executed — ${analystAssessment}`,
   };
 
   const siemEvents = [mitigationLog, ...state.siemEvents].slice(0, MAX_SIEM_EVENTS);
-  const elapsedSec = state.attackStartedAtMs ? Math.max(2, Math.round((nowMs - state.attackStartedAtMs) / 1000)) : 6;
+  const elapsedSec = state.attackStartedAtMs
+    ? Math.max(2, Math.round((nowMs - state.attackStartedAtMs) / 1000))
+    : 6;
 
   const containEvent: TimelineEvent = {
     id: nextEventId('tl'),
     offsetSec: Number(Math.max(elapsedSecPrecise, 1.6).toFixed(1)),
     phase: 'contained',
     kind: 'contain',
-    title: isFalsePositiveDismissed ? 'Dismissed as false positive' : `Contained · ${playbook?.label ?? playbookId}`,
+    title: isFalsePositiveDismissed
+      ? 'Festive peak verified & allow-listed'
+      : `Contained · ${playbook?.label ?? playbookId}`,
     detail: analystAssessment,
     nodeId: scenario.entryNodeId,
     hubId: scenario.targetHubId,
   };
   const timeline = [...state.timeline, containEvent];
 
+  const discoveryMs = state.attackStartedAtMs ?? nowMs - elapsedSec * 1000;
   const report: IncidentReport = {
-    incidentId: `INC-${String(nowMs).slice(-6)}`,
-    generatedAt: nowIso,
+    incidentId: `CERTIN-2026-${String(nowMs).slice(-6)}`,
+    generatedAtIst: formatISTFull(nowIso),
+    discoveryTimeIst: formatISTFull(discoveryMs),
+    containmentTimeIst: formatISTFull(nowIso),
+    certInCategory: scenario.certInCategory,
+    complianceTags: [...scenario.complianceTags],
+    slaDeadlineStatus: scenario.isFalsePositive
+      ? 'EXEMPT — Verified Benign Festive UPI/CDN Load (No Mandatory Filing)'
+      : `COMPLIANT — Contained in ${elapsedSec}s (Within Mandatory CERT-In 6-Hour Reporting Window)`,
+    dpdpRbiImpactSummary: scenario.regulatoryImpact,
     scenarioName: scenario.name,
     mitreId: scenario.mitreId,
     cvss: scenario.cvss,
@@ -591,6 +690,7 @@ export function executePlaybook(
     originLocation: `${scenario.sourceCountryCode} · ${scenario.sourceCity}`,
     sourceAsn: scenario.sourceAsn,
     targetDataCenter: targetHub?.name ?? scenario.targetHubId,
+    affectedHubSector: targetHub?.sector ?? 'India Sovereign Infrastructure',
     actionTaken: playbook?.label ?? playbookId,
     outcome,
     analystAssessment,
@@ -612,6 +712,7 @@ export function executePlaybook(
       ? state.resolvedScenarioIds
       : [...state.resolvedScenarioIds, scenario.id],
     attackStartedAtMs: null,
+    certInSlaStartedAtMs: null,
     killChainStep: 5,
     mitigationEventNonce: state.mitigationEventNonce + 1,
     mitigationTargetIds: [...scenario.affectedNodeIds],
@@ -623,6 +724,7 @@ export function executePlaybook(
     metrics: computeTelemetryMetrics(updatedNodes, null, 0, state.metrics.sparklines, posture),
     timeline,
     geoBlockedOrigin: false,
+    localizationIntercepted: false,
     lastIncidentReport: report,
   };
 }
@@ -635,20 +737,21 @@ export function restoreBaseline(
   const nodes = cloneNodes(INITIAL_TOPOLOGY_NODES);
   const resetLog: SiemEvent = {
     id: nextEventId(),
-    timestamp: formatUtcTime(nowIso),
-    sourceIp: '10.0.0.1',
-    sourceCity: 'Global Mesh',
-    sourceCountryCode: 'US',
-    sourceAsn: 'AS14618',
-    sourceHubId: 'dc-us-east',
-    targetHubId: 'dc-us-east',
-    targetHubName: 'All Data Centers',
+    timestamp: formatIST(nowIso),
+    sourceIp: '103.21.58.10',
+    sourceCity: 'Mumbai',
+    sourceCountryCode: 'IN',
+    sourceAsn: 'AS55836',
+    sourceHubId: 'dc-in-west',
+    targetHubId: 'dc-in-west',
+    targetHubName: 'All Indian Sovereign Hubs',
     targetNodeId: 'sentinel-core',
     targetNodeName: 'Sentinel Core',
     severity: 'INFO',
     cvss: 0.0,
-    mitreId: 'BASELINE',
-    message: 'Global Data Centers and internal topology restored to nominal zero-trust baseline',
+    mitreId: 'SOVEREIGN-OK',
+    message:
+      'All 6 Indian Sovereign Data Centers and 9 internal zones restored to nominal zero-trust baseline',
   };
 
   return {
@@ -657,6 +760,7 @@ export function restoreBaseline(
     activeScenarioId: null,
     mitigatedScenarioId: null,
     attackStartedAtMs: null,
+    certInSlaStartedAtMs: null,
     killChainStep: 0,
     mitigationTargetIds: [],
     mitigationHubId: null,
@@ -668,18 +772,19 @@ export function restoreBaseline(
     timeline: [],
     timelineScenarioId: null,
     geoBlockedOrigin: false,
+    localizationIntercepted: false,
   };
 }
 
 const AMBIENT_LOG_ROTATION = [
-  { nodeId: 'waf-balancer', ip: '185.44.78.22', city: 'London', cc: 'GB', asn: 'AS5089', srcHub: 'org-london', tgtHub: 'dc-eu-central', mitre: 'TLS-1.3', msg: 'mTLS handshake verified on EU-Central edge · 0 anomalous HTTP/3 frames dropped' },
-  { nodeId: 'iam-vault', ip: '211.234.119.65', city: 'Seoul', cc: 'KR', asn: 'AS4766', srcHub: 'org-seoul', tgtHub: 'dc-ap-northeast', mitre: 'IAM-OK', msg: 'HSM key rotation heartbeat confirmed in AP-Northeast · 318 active SSO sessions valid' },
-  { nodeId: 'edge-api', ip: '142.112.54.201', city: 'Toronto', cc: 'CA', asn: 'AS577', srcHub: 'org-toronto', tgtHub: 'dc-us-west', mitre: 'API-OK', msg: 'US-West Edge API schema validation passed · 2,140 req/s within adaptive baseline' },
-  { nodeId: 'k8s-workers', ip: '203.2.218.54', city: 'Sydney', cc: 'AU', asn: 'AS1221', srcHub: 'org-sydney', tgtHub: 'dc-ap-southeast', mitre: 'EBPF-OK', msg: 'Kernel eBPF syscall sensor scan clean across 64 production pods in Singapore' },
-  { nodeId: 'core-db', ip: '177.71.142.89', city: 'São Paulo', cc: 'BR', asn: 'AS28573', srcHub: 'org-sao-paulo', tgtHub: 'dc-us-east', mitre: 'AES-GCM', msg: 'Encrypted WAL replication synced across US-East · zero anomalous egress queries' },
-  { nodeId: 'pub-gateway', ip: '94.200.143.17', city: 'Dubai', cc: 'AE', asn: 'AS5384', srcHub: 'org-dubai', tgtHub: 'dc-ap-south', mitre: 'BGP-OK', msg: 'BGP RPKI route-origin validation passed for 1,204 prefixes at AP-South edge' },
-  { nodeId: 'endpoint-fleet', ip: '196.25.188.34', city: 'Johannesburg', cc: 'ZA', asn: 'AS37457', srcHub: 'org-johannesburg', tgtHub: 'dc-ap-south', mitre: 'EDR-OK', msg: 'Fleet posture telemetry nominal in AP-South · 528 managed endpoints compliant' },
-  { nodeId: 'app-cluster', ip: '61.219.36.144', city: 'Taipei', cc: 'TW', asn: 'AS3462', srcHub: 'org-taipei', tgtHub: 'dc-ap-northeast', mitre: 'MESH-OK', msg: 'Service-mesh mTLS SVID rotation complete in AP-Northeast · 0 policy denials' },
+  { nodeId: 'edge-api', ip: '103.21.58.48', city: 'Mumbai', cc: 'IN', asn: 'AS55836', srcHub: 'dc-in-west', tgtHub: 'dc-in-west', mitre: 'UPI-MTLS', msg: 'IN-West (Mumbai) UPI/NPCI mTLS switch nominal · 18,400 TPS verified with 0 anomalous frames' },
+  { nodeId: 'iam-vault', ip: '103.27.9.14', city: 'Delhi NCR', cc: 'IN', asn: 'AS4755', srcHub: 'dc-in-north', tgtHub: 'dc-in-north', mitre: 'NCIIPC-OK', msg: 'FIPS 140-3 HSM key heartbeat confirmed in IN-North (Delhi NCR) · 342 active sessions valid' },
+  { nodeId: 'k8s-workers', ip: '103.84.22.40', city: 'Bengaluru', cc: 'IN', asn: 'AS16509', srcHub: 'dc-in-south', tgtHub: 'dc-in-south', mitre: 'EBPF-OK', msg: 'Kernel eBPF syscall sensor scan clean across 72 sovereign cloud pods in IN-South (Bengaluru)' },
+  { nodeId: 'pub-gateway', ip: '115.114.88.5', city: 'Chennai', cc: 'IN', asn: 'AS9498', srcHub: 'dc-in-southeast', tgtHub: 'dc-in-southeast', mitre: 'SUBSEA-OK', msg: 'BGP RPKI route-origin validation passed on IN-Southeast (Chennai) subsea cable landing' },
+  { nodeId: 'core-db', ip: '103.53.41.18', city: 'Hyderabad', cc: 'IN', asn: 'AS13335', srcHub: 'dc-in-central', tgtHub: 'dc-in-west', mitre: 'DPDP-OK', msg: 'Encrypted DR WAL sync verified between Hyderabad Vault & Mumbai Core DB (100% India-localized)' },
+  { nodeId: 'waf-balancer', ip: '103.108.62.21', city: 'Kolkata', cc: 'IN', asn: 'AS24560', srcHub: 'dc-in-east', tgtHub: 'dc-in-east', mitre: 'SCADA-OK', msg: 'Eastern Grid OT/IT perimeter telemetry clean in IN-East (Kolkata) · 0 unauthorized SMB sockets' },
+  { nodeId: 'waf-balancer', ip: '185.44.78.22', city: 'London', cc: 'GB', asn: 'AS5089', srcHub: 'org-london', tgtHub: 'dc-in-west', mitre: 'TLS-1.3', msg: 'Cross-border correspondent banking mTLS handshake verified at Mumbai BFSI edge' },
+  { nodeId: 'edge-api', ip: '103.253.144.72', city: 'Singapore', cc: 'SG', asn: 'AS45899', srcHub: 'org-singapore', tgtHub: 'dc-in-southeast', mitre: 'NIXI-OK', msg: 'APAC subsea transit health nominal on Chennai gateway · 0 anomalous DoH beacons' },
 ];
 
 export function generateLiveSiemTick(
@@ -700,7 +805,7 @@ export function generateLiveSiemTick(
     const targetHub = GEO_HUB_MAP[scenario.targetHubId];
     newEvent = {
       id: nextEventId(),
-      timestamp: formatUtcTime(nowIso),
+      timestamp: formatIST(nowIso),
       sourceIp: tpl.sourceIp,
       sourceCity: tpl.sourceCity,
       sourceCountryCode: tpl.sourceCountryCode,
@@ -717,13 +822,15 @@ export function generateLiveSiemTick(
       scenarioId: scenario.id,
     };
 
-    // Advance cyber kill-chain dynamically while an unmitigated real threat persists
     if (!scenario.isFalsePositive && nextKillChainStep > 0 && nextKillChainStep < 4) {
       nextKillChainStep = Math.min(4, nextKillChainStep + 1);
       const offset = state.attackStartedAtMs
         ? Math.max(0.5, (Date.parse(nowIso) - state.attackStartedAtMs) / 1000)
         : tickIndex * 2.6;
-      const hopNode = scenario.affectedNodeIds[Math.min(scenario.affectedNodeIds.length - 1, nextKillChainStep - 2)] ?? targetId;
+      const hopNode =
+        scenario.affectedNodeIds[
+          Math.min(scenario.affectedNodeIds.length - 1, nextKillChainStep - 2)
+        ] ?? targetId;
       timeline = [
         ...state.timeline,
         {
@@ -746,7 +853,7 @@ export function generateLiveSiemTick(
     const targetHub = GEO_HUB_MAP[ambient.tgtHub];
     newEvent = {
       id: nextEventId(),
-      timestamp: formatUtcTime(nowIso),
+      timestamp: formatIST(nowIso),
       sourceIp: ambient.ip,
       sourceCity: ambient.city,
       sourceCountryCode: ambient.cc,
@@ -776,6 +883,7 @@ export function generateLiveSiemTick(
       state.metrics.sparklines,
       posture,
       state.geoBlockedOrigin,
+      state.localizationIntercepted,
     ),
   };
 }
@@ -783,10 +891,10 @@ export function generateLiveSiemTick(
 export function buildReasoningTrace(scenario: AttackScenario): string[] {
   const targetHub = GEO_HUB_MAP[scenario.targetHubId];
   return [
-    `Correlated ${scenario.siemTemplates.length} SIEM signals across ${scenario.affectedNodeIds.length} assets in ${targetHub?.shortName ?? scenario.targetHubId}`,
-    `ASN reputation: ${scenario.sourceAsn} · ${scenario.isFalsePositive ? 'signed CDN, low risk' : 'known malicious infrastructure'}`,
-    `Mapped behaviour → MITRE ${scenario.techniqueIds.length ? scenario.techniqueIds.join(', ') : 'none (benign)'}`,
-    `Ranked 5 SOAR playbooks · top: ${PLAYBOOK_ACTIONS.find((p) => p.id === scenario.recommendedPlaybook)?.label ?? scenario.recommendedPlaybook}`,
+    `Correlated ${scenario.siemTemplates.length} IST telemetry signals at ${targetHub?.name ?? scenario.targetHubId} (${targetHub?.sector ?? 'Sovereign Hub'})`,
+    `Regulatory scope: ${scenario.complianceTags.join(' · ')}`,
+    `Mapped behaviour → MITRE ${scenario.techniqueIds.length ? scenario.techniqueIds.join(', ') : 'None (Verified Festive Load)'}`,
+    `Ranked SOAR playbooks · Top action: ${PLAYBOOK_ACTIONS.find((p) => p.id === scenario.recommendedPlaybook)?.label ?? scenario.recommendedPlaybook}`,
   ];
 }
 
@@ -798,11 +906,14 @@ export function buildLocalThreatAnalysis(scenarioId: ScenarioId): CopilotAnalysi
   return {
     headline: `${scenario.name} (${scenario.mitreId})`,
     executiveSummary: scenario.executiveAnalysis,
-    attackPathNarrative: `Geo Vector: ${scenario.sourceCountryCode} · ${scenario.sourceCity} (${scenario.sourceAsn}) -> ${targetHub?.name ?? scenario.targetHubId} -> ${nodeNames}. ${scenario.remediationNotes}`,
-    confidence: scenario.isFalsePositive ? 94 : 98,
+    attackPathNarrative: `Cross-Border Vector: ${scenario.sourceCountryCode} · ${scenario.sourceCity} (${scenario.sourceAsn}) -> ${targetHub?.name ?? scenario.targetHubId} -> ${nodeNames}. ${scenario.remediationNotes}`,
+    confidence: scenario.isFalsePositive ? 96 : 98,
     engine: 'sentinel-local-engine',
     originLabel: `${scenario.sourceCountryCode} · ${scenario.sourceCity} (${scenario.sourceAsn})`,
     targetDataCenter: targetHub?.name ?? scenario.targetHubId,
+    certInCategory: scenario.certInCategory,
+    complianceTags: [...scenario.complianceTags],
+    regulatoryImpact: scenario.regulatoryImpact,
     iocs: [...scenario.iocs],
     recommendedPlaybook: scenario.recommendedPlaybook,
     reasoningTrace: buildReasoningTrace(scenario),
@@ -817,48 +928,90 @@ export function buildLocalCopilotReply(question: string, state: SocState): strin
     const targetHub = GEO_HUB_MAP[scenario.targetHubId];
     const affectedNames = scenario.affectedNodeIds.map((id) => nodeName(id)).join(', ');
     const recommendedLabel =
-      PLAYBOOK_ACTIONS.find((p) => p.id === scenario.recommendedPlaybook)?.label ?? scenario.recommendedPlaybook;
+      PLAYBOOK_ACTIONS.find((p) => p.id === scenario.recommendedPlaybook)?.label ??
+      scenario.recommendedPlaybook;
 
-    if (q.includes('ioc') || q.includes('ip') || q.includes('hash') || q.includes('port') || q.includes('asn') || q.includes('cve')) {
-      const iocSummary = scenario.iocs.map((i) => `${i.label}: ${i.value}`).join(' | ');
-      return `Extracted IOCs for ${scenario.name} (${scenario.mitreId}): ${iocSummary}.`;
+    if (
+      q.includes('cert') ||
+      q.includes('rbi') ||
+      q.includes('dpdp') ||
+      q.includes('nciipc') ||
+      q.includes('sla') ||
+      q.includes('complian')
+    ) {
+      return `${scenario.certInCategory} [${scenario.complianceTags.join(', ')}]. ${scenario.regulatoryImpact}`;
     }
 
-    if (q.includes('where') || q.includes('geo') || q.includes('origin') || q.includes('city') || q.includes('country')) {
-      return `Primary threat vector originates from ${scenario.sourceCity}, ${scenario.sourceCountryCode} (${scenario.sourceAsn}, IP ${scenario.attackerIp}) targeting ${targetHub?.name ?? scenario.targetHubId}.`;
+    if (
+      q.includes('ioc') ||
+      q.includes('ip') ||
+      q.includes('hash') ||
+      q.includes('port') ||
+      q.includes('asn') ||
+      q.includes('cve')
+    ) {
+      const iocSummary = scenario.iocs.map((i) => `${i.label}: ${i.value}`).join(' | ');
+      return `CERT-In IOC package for ${scenario.name} (${scenario.mitreId}): ${iocSummary}.`;
+    }
+
+    if (
+      q.includes('where') ||
+      q.includes('geo') ||
+      q.includes('origin') ||
+      q.includes('city') ||
+      q.includes('country')
+    ) {
+      return `Primary vector originates from ${scenario.sourceCity}, ${scenario.sourceCountryCode} (${scenario.sourceAsn}, IP ${scenario.attackerIp}) targeting ${targetHub?.name ?? scenario.targetHubId} (${targetHub?.sector ?? 'India Sovereign'}).`;
     }
 
     if (q.includes('path') || q.includes('lateral') || q.includes('node') || q.includes('impact')) {
-      return `Attack from ${scenario.sourceCity} (${scenario.sourceAsn}) entered ${targetHub?.name ?? scenario.targetHubId} at ${nodeName(scenario.entryNodeId)} and spans [${affectedNames}]. Global traffic is ${state.metrics.globalTrafficGbps} Gbps with Risk Index ${state.metrics.threatRiskIndex}/100.`;
+      return `Vector from ${scenario.sourceCity} (${scenario.sourceAsn}) entered ${targetHub?.name ?? scenario.targetHubId} at ${nodeName(scenario.entryNodeId)} and spans [${affectedNames}]. Ingress is ${state.metrics.globalTrafficGbps} Gbps with Risk Index ${state.metrics.threatRiskIndex}/100.`;
     }
 
-    if (q.includes('mitre') || q.includes('technique') || q.includes('tactic')) {
-      return `${scenario.name} maps to MITRE ATT&CK ${scenario.techniqueIds.join(', ') || 'N/A'} (${scenario.mitreTactic}). Open the MITRE Matrix (M) to inspect coverage and detection logic.`;
-    }
-
-    if (q.includes('mitigat') || q.includes('fix') || q.includes('playbook') || q.includes('what should') || q.includes('contain')) {
+    if (
+      q.includes('mitigat') ||
+      q.includes('fix') ||
+      q.includes('playbook') ||
+      q.includes('what should') ||
+      q.includes('contain')
+    ) {
       return `Recommended playbook: "${recommendedLabel}". ${scenario.remediationNotes}`;
     }
 
     return `${scenario.name} (${scenario.mitreId}, CVSS ${scenario.cvss.toFixed(1)}) from ${scenario.sourceCity} (${scenario.sourceAsn}) is targeting ${targetHub?.name ?? scenario.targetHubId}. ${scenario.remediationNotes} Recommended action: ${recommendedLabel}.`;
   }
 
-  if (state.lastIncidentReport && (q.includes('report') || q.includes('last') || q.includes('mitigat'))) {
+  if (
+    state.lastIncidentReport &&
+    (q.includes('report') || q.includes('last') || q.includes('cert') || q.includes('mitigat'))
+  ) {
     const r = state.lastIncidentReport;
-    return `Last resolved incident ${r.incidentId} (${r.scenarioName} from ${r.originLocation} / ${r.sourceAsn}) was contained via "${r.actionTaken}" in ${r.mttrSeconds}s (MTTD ${r.mttdSeconds}s). Export the full executive report as .md or .json from the Copilot rail.`;
+    return `Last incident ${r.incidentId} (${r.scenarioName} targeting ${r.targetDataCenter}) was resolved via "${r.actionTaken}" in ${r.mttrSeconds}s (${r.slaDeadlineStatus}). Use "Export CERT-In Report" (.MD or .JSON) in the Copilot rail.`;
   }
 
-  return `Global posture is NOMINAL across ${DATA_CENTERS.length} protected Data Centers and ${state.nodes.length} internal nodes (Global Traffic ${state.metrics.globalTrafficGbps} Gbps, Threat Risk Index ${state.metrics.threatRiskIndex}/100, ${state.metrics.blockedPerMin} blocked/min). Click any Data Center beacon to drill into its internal topology, or launch a simulation from the command dock.`;
+  return `India Sovereign posture is NOMINAL across all ${DATA_CENTERS.length} hubs (Mumbai BFSI, Delhi NCR Gov, Bengaluru Cloud, Hyderabad Vault, Chennai Subsea, Kolkata Grid) — Traffic ${state.metrics.globalTrafficGbps} Gbps, Risk ${state.metrics.threatRiskIndex}/100, ${state.metrics.blockedPerMin} blocked/min. Click any Indian beacon to inspect its 3D topology or trigger a simulation below.`;
 }
 
-/** Snapshot report for an incident that is still under active investigation. */
-export function buildLiveIncidentReport(state: SocState, nowIso = new Date().toISOString(), nowMs = Date.now()): IncidentReport | null {
+export function buildLiveIncidentReport(
+  state: SocState,
+  nowIso = new Date().toISOString(),
+  nowMs = Date.now(),
+): IncidentReport | null {
   if (!state.activeScenarioId) return null;
   const scenario = ATTACK_SCENARIOS[state.activeScenarioId];
   const targetHub = GEO_HUB_MAP[scenario.targetHubId];
+  const discoveryMs = state.attackStartedAtMs ?? nowMs;
   return {
-    incidentId: `INC-${String(state.attackStartedAtMs ?? nowMs).slice(-6)}`,
-    generatedAt: nowIso,
+    incidentId: `CERTIN-2026-${String(discoveryMs).slice(-6)}`,
+    generatedAtIst: formatISTFull(nowIso),
+    discoveryTimeIst: formatISTFull(discoveryMs),
+    containmentTimeIst: 'Pending Containment (Active Investigation)',
+    certInCategory: scenario.certInCategory,
+    complianceTags: [...scenario.complianceTags],
+    slaDeadlineStatus: scenario.isFalsePositive
+      ? 'EXEMPT — Verified Festive Peak Load'
+      : 'ACTIVE — Within Mandatory CERT-In 6-Hour Reporting Window',
+    dpdpRbiImpactSummary: scenario.regulatoryImpact,
     scenarioName: scenario.name,
     mitreId: scenario.mitreId,
     cvss: scenario.cvss,
@@ -866,13 +1019,14 @@ export function buildLiveIncidentReport(state: SocState, nowIso = new Date().toI
     originLocation: `${scenario.sourceCountryCode} · ${scenario.sourceCity}`,
     sourceAsn: scenario.sourceAsn,
     targetDataCenter: targetHub?.name ?? scenario.targetHubId,
-    actionTaken: 'Pending analyst decision',
+    affectedHubSector: targetHub?.sector ?? 'India Sovereign Infrastructure',
+    actionTaken: 'Pending Analyst / Autonomous SOAR Containment',
     outcome: 'ACTIVE_INVESTIGATION',
-    analystAssessment: `Active ${scenario.severity} incident at kill-chain phase ${state.killChainStep}/4. Recommended: ${PLAYBOOK_ACTIONS.find((p) => p.id === scenario.recommendedPlaybook)?.label}.`,
+    analystAssessment: `Active ${scenario.severity} incident at kill-chain phase ${state.killChainStep}/4 targeting ${targetHub?.name ?? scenario.targetHubId}. Recommended SOAR Playbook: ${PLAYBOOK_ACTIONS.find((p) => p.id === scenario.recommendedPlaybook)?.label}.`,
     affectedNodes: scenario.affectedNodeIds.map((id) => nodeName(id)),
     iocs: [...scenario.iocs],
     mttdSeconds: state.metrics.mttdSeconds,
-    mttrSeconds: state.attackStartedAtMs ? Math.round((nowMs - state.attackStartedAtMs) / 1000) : 0,
+    mttrSeconds: Math.max(1, Math.round((nowMs - discoveryMs) / 1000)),
     executiveAnalysis: scenario.executiveAnalysis,
     recentLogs: state.siemEvents.slice(0, 8),
     timeline: [...state.timeline],
@@ -888,7 +1042,10 @@ export function formatIncidentReportMarkdown(report: IncidentReport): string {
   const iocLines = report.iocs.map((ioc) => `- **${ioc.label}**: \`${ioc.value}\``).join('\n');
   const nodeLines = report.affectedNodes.map((n) => `- ${n}`).join('\n');
   const timelineLines = report.timeline
-    .map((t) => `| \`${formatOffset(t.offsetSec)}\` | ${t.phase} | ${t.title} | ${t.detail.replace(/\|/g, '/')} |`)
+    .map(
+      (t) =>
+        `| \`${formatOffset(t.offsetSec)}\` | ${t.phase} | ${t.title} | ${t.detail.replace(/\|/g, '/')} |`,
+    )
     .join('\n');
   const logLines = report.recentLogs
     .map(
@@ -898,43 +1055,53 @@ export function formatIncidentReportMarkdown(report: IncidentReport): string {
     .join('\n');
 
   return [
-    `# SentinelCore 3D — Executive SOC Incident Report`,
+    `# SentinelCore 3D — CERT-In Mandatory Regulatory Cyber Incident Report`,
     ``,
-    `| Field | Value |`,
+    `> **Jurisdiction:** Republic of India — CERT-In Section 70B IT Act Directive (6-Hour Mandatory SLA)`,
+    ``,
+    `| Regulatory Field | Recorded Telemetry Value |`,
     `| :--- | :--- |`,
-    `| **Incident ID** | \`${report.incidentId}\` |`,
-    `| **Generated (UTC)** | ${report.generatedAt} |`,
-    `| **Scenario** | ${report.scenarioName} |`,
-    `| **Origin Location & ASN** | ${report.originLocation} (\`${report.sourceAsn}\`) |`,
-    `| **Targeted Data Center** | ${report.targetDataCenter} |`,
-    `| **MITRE ATT&CK** | \`${report.mitreId}\` |`,
-    `| **CVSS v3.1 Score** | ${report.cvss.toFixed(1)} |`,
-    `| **Outcome** | ${report.outcome} |`,
-    `| **Playbook Executed** | ${report.actionTaken} |`,
+    `| **CERT-In Incident ID** | \`${report.incidentId}\` |`,
+    `| **CERT-In Incident Category** | ${report.certInCategory} |`,
+    `| **Compliance Frameworks** | ${report.complianceTags.join(' · ')} |`,
+    `| **6-Hour SLA Status** | **${report.slaDeadlineStatus}** |`,
+    `| **Affected Indian Data Center** | ${report.targetDataCenter} (${report.affectedHubSector}) |`,
+    `| **Discovery Time (IST)** | ${report.discoveryTimeIst} |`,
+    `| **Containment Time (IST)** | ${report.containmentTimeIst} |`,
+    `| **Report Generated (IST)** | ${report.generatedAtIst} |`,
+    `| **Threat Scenario** | ${report.scenarioName} |`,
+    `| **Cross-Border Origin & ASN** | ${report.originLocation} (\`${report.sourceAsn}\`) |`,
+    `| **MITRE ATT&CK Mapping** | \`${report.mitreId}\` |`,
+    `| **CVSS v3.1 Base Score** | ${report.cvss.toFixed(1)} |`,
+    `| **Executed SOAR Playbook** | ${report.actionTaken} |`,
+    `| **Resolution Outcome** | ${report.outcome} |`,
     `| **MTTD / MTTR** | ${report.mttdSeconds}s / ${report.mttrSeconds}s |`,
+    ``,
+    `## DPDP Act 2023 / RBI CSF / NCIIPC Regulatory Impact Summary`,
+    report.dpdpRbiImpactSummary,
     ``,
     `## Executive Threat Analysis`,
     report.executiveAnalysis,
     ``,
-    `## Analyst Assessment`,
+    `## SOC Analyst & SOAR Containment Assessment`,
     report.analystAssessment,
     ``,
-    `## Forensic Timeline`,
+    `## Forensic Kill-Chain Timeline`,
     `| Offset | Phase | Event | Detail |`,
     `| :--- | :--- | :--- | :--- |`,
     timelineLines || '| — | — | No timeline events recorded | — |',
     ``,
-    `## Affected Internal Network Assets`,
+    `## Affected Sovereign Network Assets`,
     nodeLines,
     ``,
     `## Extracted Indicators of Compromise (IOCs)`,
     iocLines,
     ``,
-    `## Correlated Geo & SIEM Telemetry Excerpt`,
+    `## Correlated IST SIEM Telemetry Excerpt`,
     logLines,
     ``,
     `---`,
-    `_Generated by SentinelCore 3D v2.0 · AI SOC Copilot_`,
+    `_Generated by SentinelCore 3D v2.5 · India Sovereign Spatial SOC_`,
     ``,
   ].join('\n');
 }

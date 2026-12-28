@@ -10,7 +10,6 @@ import {
   executePlaybook as runPlaybookEngine,
   formatIncidentReportJson,
   formatIncidentReportMarkdown,
-  formatUtcTime,
   generateLiveSiemTick,
   restoreBaseline as runRestoreEngine,
   triggerScenario as runScenarioEngine,
@@ -29,6 +28,7 @@ import type {
   SpatialViewMode,
 } from '../types/soc';
 import { socAudio } from '../utils/audioEngine';
+import { formatIST } from '../utils/timeUtils';
 
 export type LeftRailTab = 'intel' | 'siem' | 'inspector';
 
@@ -42,7 +42,8 @@ export interface SocToast {
 const DEFAULT_ADMIN_POLICY: AdminPolicySettings = {
   autonomousMitigation: false,
   defensePosture: 'zero-trust',
-  autoRotateGlobe: true,
+  dataLocalizationLock: false,
+  autoRotateGlobe: false,
   show3dLabels: true,
   showRadarSweep: true,
   packetDensity: 1.0,
@@ -160,12 +161,12 @@ export const useSocStore = create<SocStore>((set, get) => ({
 
   selectedNodeId: 'sentinel-core',
   focusNodeNonce: 0,
-  selectedGeoHubId: 'dc-eu-central',
+  selectedGeoHubId: 'dc-in-west', // Default selected Protected Data Center: IN-West (Mumbai)
   focusGeoHubId: null,
   focusGeoNonce: 0,
   cameraPreset: 'overview',
   cameraPresetNonce: 0,
-  globeCameraPreset: 'global-orbit',
+  globeCameraPreset: 'india-focus', // Default 3D camera centered on India (21.5°N, 79.0°E)
   globeCameraNonce: 0,
   hoveredTarget: null,
 
@@ -176,8 +177,8 @@ export const useSocStore = create<SocStore>((set, get) => ({
     {
       id: 'msg-welcome',
       role: 'assistant',
-      content: `SentinelCore 3D v2.0 online across ${DATA_CENTERS.length} Global Data Centers. Click any glowing Data Center beacon to fly into internal topology, press ⌘K for quick commands, or trigger a live threat simulation below.`,
-      timestamp: formatUtcTime(new Date().toISOString()),
+      content: `India Sovereign Spatial SOC (v2.5) online across ${DATA_CENTERS.length} protected hubs (Mumbai BFSI, Delhi NCR Gov, Bengaluru Cloud, Hyderabad Vault, Chennai Subsea, Kolkata Grid). CERT-In 6h SLA monitor ready.`,
+      timestamp: formatIST(),
       engine: 'sentinel-local-engine',
     },
   ],
@@ -289,7 +290,9 @@ export const useSocStore = create<SocStore>((set, get) => ({
     socAudio.playClick();
     const events = get().socState.siemEvents;
     const candidate =
-      events.find((e) => e.severity === 'CRITICAL' || e.severity === 'HIGH' || e.severity === 'WARN') ??
+      events.find(
+        (e) => e.severity === 'CRITICAL' || e.severity === 'HIGH' || e.severity === 'WARN',
+      ) ??
       events[0] ??
       null;
     set({ inspectedEvent: candidate });
@@ -327,7 +330,13 @@ export const useSocStore = create<SocStore>((set, get) => ({
 
   selectGlobeCameraPreset: (preset) => {
     socAudio.playClick();
+    const updates: Partial<SocStore> = {};
+    if (preset === 'west-bfsi') updates.selectedGeoHubId = 'dc-in-west';
+    if (preset === 'north-gov') updates.selectedGeoHubId = 'dc-in-north';
+    if (preset === 'south-cloud') updates.selectedGeoHubId = 'dc-in-south';
+
     set((s) => ({
+      ...updates,
       globeCameraPreset: preset,
       globeCameraNonce: s.globeCameraNonce + 1,
     }));
@@ -337,10 +346,11 @@ export const useSocStore = create<SocStore>((set, get) => ({
     const s = get();
     if (s.viewMode === 'global') {
       const order: GlobeCameraPresetId[] = [
+        'india-focus',
         'global-orbit',
-        'americas',
-        'emea',
-        'apac',
+        'west-bfsi',
+        'north-gov',
+        'south-cloud',
         'focus-threat',
       ];
       const idx = order.indexOf(s.globeCameraPreset);
@@ -390,8 +400,8 @@ export const useSocStore = create<SocStore>((set, get) => ({
     if (hub) {
       get().pushToast(
         'info',
-        `Topology Drill-Down · ${hub.shortName}`,
-        `Entered internal 3D architecture for ${hub.city} (${hub.asn}).`,
+        `Sovereign Hub Drill-Down · ${hub.shortName}`,
+        `Inspecting internal 3D network for ${hub.city} (${hub.sector ?? hub.asn}).`,
       );
     }
   },
@@ -414,32 +424,89 @@ export const useSocStore = create<SocStore>((set, get) => ({
     const prev = get().adminPolicy;
     const next = { ...prev, ...patch };
 
-    if (patch.ambientSoundscape !== undefined && patch.ambientSoundscape !== prev.ambientSoundscape) {
+    if (
+      patch.ambientSoundscape !== undefined &&
+      patch.ambientSoundscape !== prev.ambientSoundscape
+    ) {
       socAudio.setEnabled(patch.ambientSoundscape);
     }
 
-    set((s) => ({
-      adminPolicy: next,
-      socState:
-        patch.defensePosture && patch.defensePosture !== prev.defensePosture
-          ? {
-              ...s.socState,
-              metrics: computeTelemetryMetrics(
-                s.socState.nodes,
-                s.socState.activeScenarioId,
-                0,
-                s.socState.metrics.sparklines,
-                next.defensePosture,
-                s.socState.geoBlockedOrigin,
-              ),
-            }
-          : s.socState,
-    }));
+    const activeId = get().socState.activeScenarioId;
+    const activeSc = activeId ? ATTACK_SCENARIOS[activeId] : null;
+    const nextLocIntercepted =
+      Boolean(activeSc?.isOutboundExfiltration) &&
+      !activeSc?.isFalsePositive &&
+      next.dataLocalizationLock;
+
+    set((s) => {
+      let nextSiem = s.socState.siemEvents;
+      if (
+        patch.dataLocalizationLock === true &&
+        !prev.dataLocalizationLock &&
+        activeSc?.isOutboundExfiltration
+      ) {
+        const targetHub = GEO_HUB_MAP[activeSc.targetHubId];
+        nextSiem = [
+          {
+            id: `evt-dpdp-${Date.now()}`,
+            timestamp: formatIST(),
+            sourceIp: targetHub?.ip ?? '103.21.58.10',
+            sourceCity: targetHub?.city ?? 'Mumbai',
+            sourceCountryCode: 'IN',
+            sourceAsn: targetHub?.asn ?? 'AS55836',
+            sourceHubId: activeSc.targetHubId,
+            targetHubId: activeSc.targetHubId,
+            targetHubName: targetHub?.name ?? activeSc.targetHubId,
+            targetNodeId: 'edge-api',
+            targetNodeName: 'Banking API',
+            severity: 'WARN' as const,
+            cvss: activeSc.cvss,
+            mitreId: 'DPDP-LOCK',
+            message: `Data Localization Lock (India Sovereign) engaged — intercepted outbound PII/UPI egress toward ${activeSc.sourceCountryCode} (${activeSc.sourceAsn})`,
+            scenarioId: activeSc.id,
+          },
+          ...nextSiem,
+        ].slice(0, 60);
+      }
+
+      return {
+        adminPolicy: next,
+        socState: {
+          ...s.socState,
+          siemEvents: nextSiem,
+          localizationIntercepted: nextLocIntercepted,
+          metrics: computeTelemetryMetrics(
+            s.socState.nodes,
+            s.socState.activeScenarioId,
+            0,
+            s.socState.metrics.sparklines,
+            next.defensePosture,
+            s.socState.geoBlockedOrigin,
+            nextLocIntercepted,
+          ),
+        },
+      };
+    });
+
+    if (
+      patch.dataLocalizationLock !== undefined &&
+      patch.dataLocalizationLock !== prev.dataLocalizationLock
+    ) {
+      get().pushToast(
+        patch.dataLocalizationLock ? 'success' : 'info',
+        patch.dataLocalizationLock
+          ? 'Data Localization Lock Enabled (DPDP / RBI)'
+          : 'Data Localization Lock Relaxed',
+        patch.dataLocalizationLock
+          ? 'Cross-border PII & payment exfiltration arcs leaving Indian hubs will be auto-intercepted.'
+          : 'Standard egress DLP monitoring active.',
+      );
+    }
 
     if (patch.defensePosture && patch.defensePosture !== prev.defensePosture) {
       get().pushToast(
         'info',
-        `Defense Posture · ${patch.defensePosture.toUpperCase()}`,
+        `Sovereign Posture · ${patch.defensePosture.toUpperCase()}`,
         'Updated 3D perimeter shield domes, risk thresholds, and MTTD latency.',
       );
     }
@@ -447,7 +514,7 @@ export const useSocStore = create<SocStore>((set, get) => ({
       get().pushToast(
         'info',
         'Demo Autopilot Engaged',
-        'Cycling global cyber threats and AI SOAR mitigations every 12 seconds.',
+        'Cycling Indian Sovereign threat scenarios and SOAR mitigations every 12 seconds.',
       );
     }
   },
@@ -463,7 +530,9 @@ export const useSocStore = create<SocStore>((set, get) => ({
     const state = get().socState;
     const activeSc = state.activeScenarioId ? ATTACK_SCENARIOS[state.activeScenarioId] : null;
     const geoBlockedOrigin =
-      activeSc !== null && !activeSc.isFalsePositive && nextList.includes(activeSc.sourceCountryCode);
+      activeSc !== null &&
+      !activeSc.isFalsePositive &&
+      nextList.includes(activeSc.sourceCountryCode);
 
     set((s) => ({
       adminPolicy: { ...s.adminPolicy, blockedCountries: nextList },
@@ -477,16 +546,17 @@ export const useSocStore = create<SocStore>((set, get) => ({
           s.socState.metrics.sparklines,
           s.adminPolicy.defensePosture,
           geoBlockedOrigin,
+          s.socState.localizationIntercepted,
         ),
       },
     }));
 
     get().pushToast(
       exists ? 'info' : 'success',
-      exists ? `Geo-IP Unblocked · ${countryCode}` : `Geo-IP Perimeter Block · ${countryCode}`,
+      exists ? `Geo-IP Unblocked · ${countryCode}` : `Sovereign Geo-Block · ${countryCode}`,
       exists
-        ? `Restored standard BGP ingress routing for ${countryCode}.`
-        : `Inbound arcs from ${countryCode} are now deflected at the orbital zero-trust shield.`,
+        ? `Restored standard NIXI/BGP ingress routing for ${countryCode}.`
+        : `Cross-border arcs from ${countryCode} are now deflected at the Indian perimeter shield.`,
     );
   },
 
@@ -516,6 +586,7 @@ export const useSocStore = create<SocStore>((set, get) => ({
         Date.now(),
         adminPolicy.defensePosture,
         adminPolicy.blockedCountries,
+        adminPolicy.dataLocalizationLock,
       ),
       selectedNodeId: scenario.entryNodeId,
       selectedGeoHubId: scenario.targetHubId,
@@ -534,9 +605,11 @@ export const useSocStore = create<SocStore>((set, get) => ({
     get().pushToast(
       scenario.isFalsePositive ? 'warning' : 'critical',
       scenario.isFalsePositive
-        ? `Anomaly Triage · ${scenario.shortName}`
-        : `Breach Detected · ${scenario.name}`,
-      `${scenario.sourceCountryCode} · ${scenario.sourceCity} (${scenario.sourceAsn}) · ${scenario.mitreId}`,
+        ? `Festive Load Triage · ${scenario.shortName}`
+        : `CERT-In Breach Alert · ${scenario.shortName}`,
+      scenario.isFalsePositive
+        ? 'Diwali / IPL UPI surge detected — CERT-In 6h SLA exempt pending verification.'
+        : `${scenario.sourceCountryCode} · ${scenario.sourceCity} (${scenario.sourceAsn}) → ${GEO_HUB_MAP[scenario.targetHubId]?.name} · CERT-In 6h SLA started.`,
     );
 
     if (analysisAbortController) {
@@ -559,6 +632,9 @@ export const useSocStore = create<SocStore>((set, get) => ({
               ...immediate,
               ...data,
               reasoningTrace: data.reasoningTrace ?? immediate.reasoningTrace,
+              complianceTags: data.complianceTags ?? immediate.complianceTags,
+              certInCategory: data.certInCategory ?? immediate.certInCategory,
+              regulatoryImpact: data.regulatoryImpact ?? immediate.regulatoryImpact,
             },
           });
         }
@@ -594,8 +670,8 @@ export const useSocStore = create<SocStore>((set, get) => ({
       });
       get().pushToast(
         'success',
-        `Playbook Executed · ${playbook?.label ?? playbookId}`,
-        next.lastIncidentReport?.analystAssessment ?? 'Hexagonal defense shield deployed.',
+        `SOAR Executed · ${playbook?.label ?? playbookId}`,
+        next.lastIncidentReport?.analystAssessment ?? 'Sovereign defense shield deployed.',
       );
     } else {
       set({ socState: next });
@@ -603,7 +679,7 @@ export const useSocStore = create<SocStore>((set, get) => ({
         socAudio.playAlert(false);
         get().pushToast(
           'critical',
-          'False-Positive Override Rejected',
+          'CERT-In Policy Blocked Override',
           'Verified malicious IOCs remain active. Execute a containment playbook instead.',
         );
       }
@@ -622,15 +698,16 @@ export const useSocStore = create<SocStore>((set, get) => ({
       replayStepIndex: null,
       timelineExpanded: false,
       selectedNodeId: 'sentinel-core',
+      selectedGeoHubId: 'dc-in-west',
       cameraPreset: 'overview',
       cameraPresetNonce: s.cameraPresetNonce + 1,
-      globeCameraPreset: 'global-orbit',
+      globeCameraPreset: 'india-focus',
       globeCameraNonce: s.globeCameraNonce + 1,
     }));
     get().pushToast(
       'info',
-      'Nominal Baseline Restored',
-      `All ${DATA_CENTERS.length} Data Centers and 9 internal zones reset to zero-trust baseline.`,
+      'India Sovereign Baseline Restored',
+      `All ${DATA_CENTERS.length} Indian hubs reset to nominal zero-trust posture.`,
     );
   },
 
@@ -642,7 +719,7 @@ export const useSocStore = create<SocStore>((set, get) => ({
       id: `usr-${Date.now()}`,
       role: 'user',
       content: trimmed,
-      timestamp: formatUtcTime(new Date().toISOString()),
+      timestamp: formatIST(),
     };
     set((s) => ({
       chatMessages: [...s.chatMessages, userMsg],
@@ -668,7 +745,7 @@ export const useSocStore = create<SocStore>((set, get) => ({
             id: `ai-${Date.now()}`,
             role: 'assistant',
             content: data.reply,
-            timestamp: formatUtcTime(new Date().toISOString()),
+            timestamp: formatIST(),
             engine: data.engine,
           },
         ],
@@ -682,7 +759,7 @@ export const useSocStore = create<SocStore>((set, get) => ({
             id: `ai-${Date.now()}`,
             role: 'assistant',
             content: reply,
-            timestamp: formatUtcTime(new Date().toISOString()),
+            timestamp: formatIST(),
             engine: 'sentinel-local-engine',
           },
         ],
@@ -701,8 +778,8 @@ export const useSocStore = create<SocStore>((set, get) => ({
     if (!report) {
       get().pushToast(
         'info',
-        'No Incident Recorded Yet',
-        'Trigger any threat simulation first to generate an exportable executive incident report.',
+        'No CERT-In Incident Recorded',
+        'Trigger a threat simulation first to generate an exportable CERT-In regulatory report.',
       );
       return;
     }
@@ -718,7 +795,7 @@ export const useSocStore = create<SocStore>((set, get) => ({
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = `sentinelcore-${report.incidentId.toLowerCase()}.${format}`;
+    anchor.download = `${report.incidentId.toLowerCase()}.${format}`;
     document.body.appendChild(anchor);
     anchor.click();
     document.body.removeChild(anchor);
@@ -726,8 +803,8 @@ export const useSocStore = create<SocStore>((set, get) => ({
 
     get().pushToast(
       'success',
-      `Report Exported (.${format.toUpperCase()})`,
-      `Downloaded ${report.incidentId} executive incident report.`,
+      `CERT-In Report Exported (.${format.toUpperCase()})`,
+      `Saved ${report.incidentId} mandatory compliance package.`,
     );
   },
 

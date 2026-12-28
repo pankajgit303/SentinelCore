@@ -316,28 +316,28 @@ export function buildGlobeWorld(maxAnisotropy: number): GlobeWorldRig {
     let beamMat: THREE.ShaderMaterial | undefined;
 
     if (isDc) {
-      // Tall glowing Data Center beacon pillar + armored hex pad + vertical light column
+      // Compact luminous Indian Sovereign Data Center pillar + hex pad + vertical beam
       const pad = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.28, 0.38, 0.1, 6),
+        new THREE.CylinderGeometry(0.18, 0.25, 0.08, 6),
         new THREE.MeshStandardMaterial({ color: '#0B162B', roughness: 0.35, metalness: 0.84 }),
       );
-      pad.position.y = 0.05;
+      pad.position.y = 0.04;
       anchor.add(pad);
 
-      const coreSpire = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.105, 1.15, 6), beaconMat);
-      coreSpire.position.y = 0.62;
+      const coreSpire = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.078, 0.82, 6), beaconMat);
+      coreSpire.position.y = 0.44;
       anchor.add(coreSpire);
 
       beamMat = createBeamMaterial('#00E5FF');
       const lightPillar = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.14, 0.22, 1.85, 12, 1, true),
+        new THREE.CylinderGeometry(0.095, 0.15, 1.32, 12, 1, true),
         beamMat,
       );
-      lightPillar.position.y = 0.96;
+      lightPillar.position.y = 0.68;
       anchor.add(lightPillar);
 
-      const crown = new THREE.Mesh(new THREE.OctahedronGeometry(0.17, 0), beaconMat);
-      crown.position.y = 1.28;
+      const crown = new THREE.Mesh(new THREE.OctahedronGeometry(0.125, 0), beaconMat);
+      crown.position.y = 0.94;
       anchor.add(crown);
     } else {
       // Threat / Traffic Origin City: crisp low-profile tactical node pin
@@ -358,7 +358,7 @@ export function buildGlobeWorld(maxAnisotropy: number): GlobeWorldRig {
       depthWrite: false,
     });
     const baseRing = new THREE.Mesh(
-      new THREE.RingGeometry(isDc ? 0.35 : 0.17, isDc ? 0.45 : 0.23, 36),
+      new THREE.RingGeometry(isDc ? 0.23 : 0.16, isDc ? 0.3 : 0.22, 36),
       ringMat,
     );
     baseRing.rotation.x = -Math.PI / 2;
@@ -375,7 +375,7 @@ export function buildGlobeWorld(maxAnisotropy: number): GlobeWorldRig {
       blending: THREE.AdditiveBlending,
     });
     const pulseRing = new THREE.Mesh(
-      new THREE.RingGeometry(isDc ? 0.42 : 0.22, isDc ? 0.48 : 0.26, 36),
+      new THREE.RingGeometry(isDc ? 0.28 : 0.21, isDc ? 0.33 : 0.25, 36),
       pulseRingMat,
     );
     pulseRing.rotation.x = -Math.PI / 2;
@@ -393,7 +393,7 @@ export function buildGlobeWorld(maxAnisotropy: number): GlobeWorldRig {
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       });
-      const sw = new THREE.Mesh(new THREE.RingGeometry(0.36, 0.48, 44), swMat);
+      const sw = new THREE.Mesh(new THREE.RingGeometry(0.26, 0.36, 44), swMat);
       sw.rotation.x = -Math.PI / 2;
       sw.position.y = 0.06;
       sw.visible = false;
@@ -406,31 +406,31 @@ export function buildGlobeWorld(maxAnisotropy: number): GlobeWorldRig {
     let shieldMaterial: THREE.ShaderMaterial | undefined;
     if (isDc) {
       shieldMaterial = createShieldDomeMaterial();
-      shieldDome = new THREE.Mesh(new THREE.IcosahedronGeometry(0.96, 2), shieldMaterial);
-      shieldDome.position.y = 0.42;
+      shieldDome = new THREE.Mesh(new THREE.IcosahedronGeometry(0.66, 2), shieldMaterial);
+      shieldDome.position.y = 0.32;
       shieldDome.visible = false;
       shieldDome.renderOrder = 8;
       anchor.add(shieldDome);
     }
 
-    // Invisible raycast hit sphere
+    // Invisible raycast hit sphere (sized so closely spaced Indian hubs never overlap hitboxes)
     const hitProxy = new THREE.Mesh(
-      new THREE.SphereGeometry(isDc ? 0.82 : 0.48, 10, 10),
+      new THREE.SphereGeometry(isDc ? 0.44 : 0.46, 10, 10),
       new THREE.MeshBasicMaterial({ visible: false }),
     );
-    hitProxy.position.y = isDc ? 0.55 : 0.22;
+    hitProxy.position.y = isDc ? 0.4 : 0.22;
     hitProxy.userData = { kind: 'geo', hubId: hub.id };
     anchor.add(hitProxy);
     hitProxies.push(hitProxy);
 
     // Toggleable crisp 3D micro-label
     const labelSprite = createMicroLabelSprite(
-      isDc ? hub.shortName : hub.city,
-      isDc ? `${hub.countryCode} · ${hub.asn}` : `${hub.countryCode} · ${hub.asn}`,
+      isDc ? `${hub.shortName} · ${hub.city}` : hub.city,
+      isDc ? hub.asn : `${hub.countryCode} · ${hub.asn}`,
       isDc ? '#00E5FF' : '#38BDF8',
-      isDc ? 2.1 : 1.55,
+      isDc ? 1.52 : 1.48,
     );
-    labelSprite.position.set(0, isDc ? 1.86 : 0.86, 0);
+    labelSprite.position.set(0, isDc ? 1.32 : 0.84, 0);
     anchor.add(labelSprite);
 
     hubRigs.set(hub.id, {
@@ -694,22 +694,23 @@ export function buildGlobeWorld(maxAnisotropy: number): GlobeWorldRig {
 
     const accent = scenario.isFalsePositive ? '#F59E0B' : '#FF2A55';
     const sprite = createCalloutSprite(
-      scenario.isFalsePositive ? `TRIAGE · ${targetDc.shortName}` : `BREACH · ${targetDc.shortName}`,
+      scenario.isFalsePositive
+        ? `FESTIVE PEAK · ${targetDc.city.toUpperCase()}`
+        : `CERT-IN BREACH · ${targetDc.city.toUpperCase()}`,
       [
         { label: 'LAT/LON', value: `${formatLat(targetDc.lat)} ${formatLon(targetDc.lon)}` },
         { label: 'SRC ASN', value: `${scenario.sourceAsn} (${scenario.sourceCountryCode})` },
         { label: 'INGRESS', value: `${liveGbps.toFixed(1)} Gbps · ${scenario.mitreId}` },
       ],
       accent,
-      4.35,
+      3.55,
     );
 
-    const calloutPos = rig.surfacePos.clone().addScaledVector(rig.normal, 2.95);
+    const calloutPos = rig.surfacePos.clone().addScaledVector(rig.normal, 2.35);
     sprite.position.copy(calloutPos);
     breachCalloutGroup.add(sprite);
 
-    // Crisp leader line connecting DC beacon crown to floating callout card
-    const crownPos = rig.surfacePos.clone().addScaledVector(rig.normal, 1.35);
+    const crownPos = rig.surfacePos.clone().addScaledVector(rig.normal, 0.98);
     const leaderGeo = new THREE.BufferGeometry().setFromPoints([crownPos, calloutPos]);
     const leaderLine = new THREE.Line(
       leaderGeo,

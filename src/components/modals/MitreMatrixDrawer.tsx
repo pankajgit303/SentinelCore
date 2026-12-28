@@ -64,11 +64,11 @@ export function MitreMatrixDrawer() {
                 </div>
                 <div>
                   <h2 className="font-display text-sm font-semibold text-slate-100">
-                    MITRE ATT&amp;CK® Enterprise Coverage Matrix
+                    MITRE ATT&amp;CK® Matrix · India Sovereign SOC Alignment
                   </h2>
                   <div className="font-mono text-[10px] text-slate-400">
-                    {MITRE_TOTAL_TECHNIQUES} Active Telemetry Sensors · Click any technique to inspect
-                    or launch 3D simulation
+                    {MITRE_TOTAL_TECHNIQUES} Sensors Mapped to CERT-In, NCIIPC, RBI CSF &amp; DPDP Act
+                    2023
                   </div>
                 </div>
               </div>
@@ -182,7 +182,7 @@ export function MitreMatrixDrawer() {
               <div className="mt-4 rounded-xl border border-[#38BDF8]/30 bg-[#050A16]/85 p-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="rounded bg-[#38BDF8]/18 px-2 py-0.5 font-mono text-xs font-bold text-[#00E5FF]">
                         {selectedTech.id}
                       </span>
@@ -192,6 +192,14 @@ export function MitreMatrixDrawer() {
                       <span className="font-mono text-[10px] text-slate-400">
                         · {selectedTech.tactic}
                       </span>
+                      {selectedTech.complianceTags.map((tag) => (
+                        <span
+                          key={tag}
+                          className="rounded border border-[#38BDF8]/30 bg-[#38BDF8]/10 px-1.5 py-px font-mono text-[9px] font-semibold text-[#38BDF8]"
+                        >
+                          {tag}
+                        </span>
+                      ))}
                     </div>
                     <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
                       {selectedTech.description}
