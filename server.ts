@@ -18,8 +18,8 @@ async function createServer() {
   const app = express();
   app.use(express.json({ limit: '1mb' }));
 
-  app.get('/api/health', (req, res) => {
-    healthHandler(req, res);
+  app.get('/api/health', async (req, res) => {
+    await healthHandler(req, res);
   });
 
   app.get('/api/threat-feeds', async (req, res) => {

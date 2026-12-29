@@ -1,4 +1,4 @@
-import type { GeoArcDefinition, GeoHub, GlobeCameraPresetId } from '../types/soc';
+import type { GeoArcDefinition, GeoHub, GlobeCameraPresetId } from '../types/soc.js';
 
 export const GLOBE_RADIUS = 10;
 export const EARTH_RADIUS_KM = 6371;

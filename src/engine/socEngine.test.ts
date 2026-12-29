@@ -258,9 +258,11 @@ test('Vercel serverless API handlers (/api/health, /api/copilot/analyze, /api/co
 
   try {
     const health = createMockRes();
-    healthHandler({ method: 'GET' } as ServerlessRequest, health.res);
+    await healthHandler({ method: 'GET' } as ServerlessRequest, health.res);
     assert.equal(health.getStatus(), 200);
-    assert.equal((health.getJson() as { status: string }).status, 'ok');
+    const healthJson = health.getJson() as { status: string; timestamp: string };
+    assert.equal(healthJson.status, 'ok');
+    assert.ok(typeof healthJson.timestamp === 'string' && healthJson.timestamp.length >= 20);
 
     const analyze = createMockRes();
     await analyzeHandler(

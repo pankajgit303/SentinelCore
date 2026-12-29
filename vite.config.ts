@@ -23,7 +23,7 @@ function sentinelCopilotApiPlugin(): Plugin {
     middlewares.use((req, res, next) => {
       const pathname = req.url?.split('?')[0];
       if (pathname === '/api/health') {
-        healthHandler(req, res);
+        void healthHandler(req, res);
         return;
       }
       if (pathname === '/api/threat-feeds') {

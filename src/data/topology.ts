@@ -5,7 +5,7 @@ import type {
   ScenarioId,
   TopologyLink,
   TopologyNode,
-} from '../types/soc';
+} from '../types/soc.js';
 
 export const INITIAL_TOPOLOGY_NODES: TopologyNode[] = [
   {
