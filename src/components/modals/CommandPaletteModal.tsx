@@ -3,12 +3,15 @@ import {
   Binary,
   Download,
   Eye,
+  FileSearch,
   Flame,
   Globe2,
   Grid3X3,
   Layers,
+  Lock,
   Network,
   Radar,
+  Radio,
   RotateCcw,
   Search,
   Server,
@@ -54,6 +57,9 @@ export function CommandPaletteModal() {
   const setGlobeMapStyle = useSocStore((s) => s.setGlobeMapStyle);
   const flyToGlobeCoordinates = useSocStore((s) => s.flyToGlobeCoordinates);
   const runOsintTrace = useSocStore((s) => s.runOsintTrace);
+  const setOperationMode = useSocStore((s) => s.setOperationMode);
+  const openLiveToolsDrawer = useSocStore((s) => s.openLiveToolsDrawer);
+  const runDomainAudit = useSocStore((s) => s.runDomainAudit);
 
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -67,6 +73,56 @@ export function CommandPaletteModal() {
 
   const items: CommandItem[] = useMemo(() => {
     const list: CommandItem[] = [
+      {
+        id: 'mode-live-intel',
+        group: 'Operational Mode',
+        label: 'Switch to LIVE INTEL Mode (Real CISA KEV, Feodo C2, Domain Audit & Log Analyzer)',
+        hint: 'LIVE DATA',
+        keywords: 'live intel real world cti cisa feodo domain audit log analyzer',
+        Icon: Radio,
+        accentClass: 'text-[#00FF87]',
+        run: () => setOperationMode('live-intel'),
+      },
+      {
+        id: 'mode-sim-lab',
+        group: 'Operational Mode',
+        label: 'Switch to SIMULATION LAB Mode (Critical Infrastructure Cyber Drills)',
+        hint: 'SIMULATED DRILL',
+        keywords: 'simulation lab drills simulated attack training',
+        Icon: Flame,
+        accentClass: 'text-[#F59E0B]',
+        run: () => setOperationMode('simulation-lab'),
+      },
+      {
+        id: 'open-domain-auditor',
+        group: 'Real-World Security Suite',
+        label: 'Open Live Website & Domain Security Posture Auditor (TLS + OWASP + SPF/DMARC)',
+        hint: 'LIVE DATA',
+        keywords: 'domain website security audit headers hsts csp tls ssl spf dmarc grade',
+        Icon: Lock,
+        accentClass: 'text-[#00FF87]',
+        run: () => openLiveToolsDrawer('domain-audit'),
+      },
+      {
+        id: 'open-log-analyzer',
+        group: 'Real-World Security Suite',
+        label: 'Open Client-Side SIEM Web Log Analyzer (Nginx / Apache / JSON)',
+        hint: '100% LOCAL',
+        keywords: 'siem log analyzer nginx apache json sqli xss brute force traversal',
+        Icon: FileSearch,
+        accentClass: 'text-[#00E5FF]',
+        run: () => openLiveToolsDrawer('log-analyzer'),
+      },
+      {
+        id: 'open-cti-feeds',
+        group: 'Real-World Security Suite',
+        label: 'Open Live Global Threat Feeds (CISA KEV + abuse.ch Feodo Botnet C2)',
+        hint: 'CTI',
+        keywords: 'cisa kev cve feodo botnet c2 threat intelligence feeds',
+        Icon: Radar,
+        accentClass: 'text-[#FFB74D]',
+        run: () => openLiveToolsDrawer('threat-feeds'),
+      },
       {
         id: 'view-india',
         group: 'Sovereign Views',
@@ -308,12 +364,14 @@ export function CommandPaletteModal() {
     flyToGlobeCoordinates,
     focusGeoHub,
     openLatestPacketInspector,
+    openLiveToolsDrawer,
     restoreBaseline,
     runOsintTrace,
     selectGlobeCameraPreset,
     setAdminOpen,
     setGlobeMapStyle,
     setMitreOpen,
+    setOperationMode,
     setViewMode,
     toggleCinematicMode,
     triggerScenario,
@@ -325,24 +383,38 @@ export function CommandPaletteModal() {
     const q = raw.toLowerCase();
     if (!q) return items;
 
-    const stripped = sanitizeOsintTarget(raw.replace(/^trace\s+/i, ''));
-    const looksLikeDomainOrIp =
-      isIpLiteral(stripped) || /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(stripped);
+    const stripped = sanitizeOsintTarget(raw.replace(/^(trace|audit|scan)\s+/i, ''));
+    const isPublicDomain = /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(stripped) && !isIpLiteral(stripped);
+    const looksLikeDomainOrIp = isIpLiteral(stripped) || isPublicDomain;
 
-    const dynamicTraceItem: CommandItem[] = looksLikeDomainOrIp
-      ? [
-          {
-            id: `dynamic-osint-${stripped}`,
-            group: 'Live OSINT IP / Domain Tracer',
-            label: `Live OSINT Trace "${stripped}" (Cloudflare DoH + GeoIP + 3D Fly-To)`,
-            hint: 'ENTER',
-            keywords: stripped,
-            Icon: Radar,
-            accentClass: 'text-[#00FF87]',
-            run: () => void runOsintTrace(stripped),
-          },
-        ]
-      : [];
+    const dynamicItems: CommandItem[] = [];
+    if (isPublicDomain) {
+      dynamicItems.push({
+        id: `dynamic-audit-${stripped}`,
+        group: 'Real-World Security Suite',
+        label: `Audit Website Security Posture "${stripped}" (TLS + OWASP Headers + SPF/DMARC)`,
+        hint: 'SCAN',
+        keywords: stripped,
+        Icon: Lock,
+        accentClass: 'text-[#00FF87]',
+        run: () => {
+          openLiveToolsDrawer('domain-audit');
+          void runDomainAudit(stripped);
+        },
+      });
+    }
+    if (looksLikeDomainOrIp) {
+      dynamicItems.push({
+        id: `dynamic-osint-${stripped}`,
+        group: 'Live OSINT IP / Domain Tracer',
+        label: `Live OSINT Trace "${stripped}" (Cloudflare DoH + GeoIP + 3D Fly-To)`,
+        hint: 'TRACE',
+        keywords: stripped,
+        Icon: Radar,
+        accentClass: 'text-[#00E5FF]',
+        run: () => void runOsintTrace(stripped),
+      });
+    }
 
     const matched = items.filter(
       (item) =>
@@ -352,8 +424,8 @@ export function CommandPaletteModal() {
         item.hint.toLowerCase().includes(q),
     );
 
-    return [...dynamicTraceItem, ...matched];
-  }, [items, query, runOsintTrace]);
+    return [...dynamicItems, ...matched];
+  }, [items, openLiveToolsDrawer, query, runDomainAudit, runOsintTrace]);
 
   useEffect(() => {
     setActiveIndex(0);

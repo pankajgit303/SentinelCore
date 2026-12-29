@@ -23,6 +23,7 @@ const TOPOLOGY_PRESET_ORDER: Array<{ id: CameraPresetId; shortLabel: string }> =
 export function BottomCommandDock() {
   const cinematicMode = useSocStore((s) => s.cinematicMode);
   const viewMode = useSocStore((s) => s.viewMode);
+  const operationMode = useSocStore((s) => s.operationMode);
   const activeScenarioId = useSocStore((s) => s.socState.activeScenarioId);
   const killChainStep = useSocStore((s) => s.socState.killChainStep);
   const cameraPreset = useSocStore((s) => s.cameraPreset);
@@ -42,11 +43,18 @@ export function BottomCommandDock() {
       className="pointer-events-none fixed inset-x-3 bottom-[44px] z-20 flex justify-center"
     >
       <div className="optical-glass tactical-brackets pointer-events-auto flex max-w-full items-center gap-2 overflow-x-auto soc-scroll rounded-xl px-2.5 py-1.5">
-        {/* Section 1: 7 India-Specific Threat Simulations */}
+        {/* Section 1: 7 India-Specific Threat Simulations (Clearly Badged SIMULATED DRILL) */}
         <div className="flex items-center gap-1 shrink-0">
-          <span className="hidden 2xl:inline-flex items-center gap-1 pr-1 font-mono text-[9.5px] font-semibold tracking-wider text-slate-300 uppercase">
-            <Flame className="h-3 w-3 text-[#FF2A55]" />
-            <span>Simulations</span>
+          <span
+            data-testid="dock-drill-badge"
+            className={`hidden xl:inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[8.8px] font-semibold tracking-wider uppercase ${
+              operationMode === 'simulation-lab'
+                ? 'border-[#F59E0B]/45 bg-[#F59E0B]/16 text-[#FBBF24]'
+                : 'border-white/10 bg-white/[0.03] text-slate-400'
+            }`}
+          >
+            <Flame className="h-2.5 w-2.5 text-[#FF2A55]" />
+            <span>SIMULATED DRILL</span>
           </span>
 
           {SCENARIO_LIST.map((sc) => {

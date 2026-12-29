@@ -12,6 +12,7 @@ import { TopTelemetryBar } from './components/hud/TopTelemetryBar';
 import { ViewportTelemetryFrame } from './components/hud/ViewportTelemetryFrame';
 import { AdminPolicyDrawer } from './components/modals/AdminPolicyDrawer';
 import { CommandPaletteModal } from './components/modals/CommandPaletteModal';
+import { LiveSecurityWorkspaceDrawer } from './components/modals/LiveSecurityWorkspaceDrawer';
 import { MitreMatrixDrawer } from './components/modals/MitreMatrixDrawer';
 import { PacketInspectorModal } from './components/modals/PacketInspectorModal';
 import { ATTACK_SCENARIOS, SCENARIO_LIST } from './data/topology';
@@ -60,6 +61,7 @@ export default function App() {
   const triggerScenario = useSocStore((s) => s.triggerScenario);
   const refreshVisitorIntel = useSocStore((s) => s.refreshVisitorIntel);
   const refreshEdgeTelemetry = useSocStore((s) => s.refreshEdgeTelemetry);
+  const refreshThreatFeeds = useSocStore((s) => s.refreshThreatFeeds);
 
   const tickCountRef = useRef(0);
   const autopilotIndexRef = useRef(0);
@@ -81,15 +83,16 @@ export default function App() {
     };
   }, []);
 
-  // Silent startup IP Geolocation ("LIVE ANALYST TERMINAL") + Live Browser Edge RTT Telemetry
+  // Silent startup IP Geolocation ("LIVE ANALYST TERMINAL"), Live CTI Feeds & Browser Edge RTT
   useEffect(() => {
     void refreshVisitorIntel();
     void refreshEdgeTelemetry();
+    void refreshThreatFeeds();
     const rttTimer = window.setInterval(() => {
       void refreshEdgeTelemetry();
     }, 11_000);
     return () => window.clearInterval(rttTimer);
-  }, [refreshVisitorIntel, refreshEdgeTelemetry]);
+  }, [refreshVisitorIntel, refreshEdgeTelemetry, refreshThreatFeeds]);
 
   // Live SIEM & Rolling Sparkline Telemetry Ticker
   useEffect(() => {
@@ -304,6 +307,7 @@ export default function App() {
       <PacketInspectorModal />
       <MitreMatrixDrawer />
       <AdminPolicyDrawer />
+      <LiveSecurityWorkspaceDrawer />
       <CommandPaletteModal />
     </div>
   );

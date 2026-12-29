@@ -8,14 +8,19 @@ import {
   Cpu,
   Eye,
   EyeOff,
+  FileSearch,
   Globe2,
   Loader2,
+  Lock,
   MapPin,
   MessageSquareShare,
+  Plus,
   Radar,
+  RefreshCw,
   Search,
   Server,
   ShieldCheck,
+  Trash2,
   Wifi,
   X,
   ZoomIn,
@@ -57,8 +62,18 @@ export function LeftTacticalRail() {
   const osintError = useSocStore((s) => s.osintError);
   const runOsintTrace = useSocStore((s) => s.runOsintTrace);
   const clearOsintTrace = useSocStore((s) => s.clearOsintTrace);
+  const operationMode = useSocStore((s) => s.operationMode);
+  const setOperationMode = useSocStore((s) => s.setOperationMode);
+  const openLiveToolsDrawer = useSocStore((s) => s.openLiveToolsDrawer);
+  const threatFeeds = useSocStore((s) => s.threatFeeds);
+  const watchlist = useSocStore((s) => s.watchlist);
+  const addWatchlistDomain = useSocStore((s) => s.addWatchlistDomain);
+  const removeWatchlistDomain = useSocStore((s) => s.removeWatchlistDomain);
+  const scanWatchlistDomain = useSocStore((s) => s.scanWatchlistDomain);
+  const runDomainAudit = useSocStore((s) => s.runDomainAudit);
 
   const [traceInput, setTraceInput] = useState('');
+  const [watchlistInput, setWatchlistInput] = useState('');
 
   if (cinematicMode) return null;
 
@@ -66,6 +81,14 @@ export function LeftTacticalRail() {
     e.preventDefault();
     if (!traceInput.trim() || osintLoading) return;
     void runOsintTrace(traceInput.trim());
+  };
+
+  const handleAddWatchlist = (e: FormEvent) => {
+    e.preventDefault();
+    if (!watchlistInput.trim()) return;
+    const target = watchlistInput.trim();
+    setWatchlistInput('');
+    void addWatchlistDomain(target);
   };
 
   const activeScenario = socState.activeScenarioId
@@ -319,6 +342,176 @@ export function LeftTacticalRail() {
                         Resolving passive IP telemetry &amp; nearest sovereign uplink…
                       </div>
                     )}
+                  </div>
+
+                  {/* 1b. Live Production Security Tools & Persistent Asset Watchlist */}
+                  <div className="rounded-lg border border-white/[0.08] bg-[#03060C]/60 p-2">
+                    <div className="mb-1.5 flex items-center justify-between">
+                      <span
+                        data-testid="rail-mode-badge"
+                        className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[8.5px] font-semibold ${
+                          operationMode === 'live-intel'
+                            ? 'bg-[#10B981]/18 text-[#00FF87]'
+                            : 'bg-[#F59E0B]/18 text-[#FBBF24]'
+                        }`}
+                      >
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            operationMode === 'live-intel'
+                              ? 'bg-[#00FF87] animate-pulse'
+                              : 'bg-[#FBBF24]'
+                          }`}
+                        />
+                        {operationMode === 'live-intel' ? 'LIVE DATA' : 'SIMULATED DRILL'}
+                      </span>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setOperationMode(
+                            operationMode === 'live-intel' ? 'simulation-lab' : 'live-intel',
+                          )
+                        }
+                        className="font-mono text-[8.5px] text-slate-400 hover:text-white"
+                      >
+                        Switch to {operationMode === 'live-intel' ? 'Sim Lab' : 'Live Intel'} →
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-1">
+                      <button
+                        type="button"
+                        onClick={() => openLiveToolsDrawer('domain-audit')}
+                        className="flex flex-col items-center justify-center rounded-md border border-[#10B981]/30 bg-[#10B981]/10 px-1.5 py-1.5 font-mono text-[8.8px] font-medium text-[#00FF87] transition hover:bg-[#10B981]/20"
+                      >
+                        <Lock className="mb-0.5 h-3 w-3" />
+                        <span>Domain Audit</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openLiveToolsDrawer('log-analyzer')}
+                        className="flex flex-col items-center justify-center rounded-md border border-[#38BDF8]/30 bg-[#38BDF8]/10 px-1.5 py-1.5 font-mono text-[8.8px] font-medium text-[#00E5FF] transition hover:bg-[#38BDF8]/20"
+                      >
+                        <FileSearch className="mb-0.5 h-3 w-3" />
+                        <span>Log Analyzer</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openLiveToolsDrawer('threat-feeds')}
+                        className="flex flex-col items-center justify-center rounded-md border border-[#FF7B00]/30 bg-[#FF7B00]/10 px-1.5 py-1.5 font-mono text-[8.8px] font-medium text-[#FFB74D] transition hover:bg-[#FF7B00]/20"
+                      >
+                        <Radar className="mb-0.5 h-3 w-3" />
+                        <span>
+                          {threatFeeds ? `${threatFeeds.cisaKev.length} KEV/C2` : 'Live CTI'}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* 1c. Personal Asset Watchlist (Persistent localStorage up to 6 domains) */}
+                  <div
+                    data-testid="personal-asset-watchlist"
+                    className="rounded-lg border border-white/[0.08] bg-[#03060C]/60 p-2"
+                  >
+                    <div className="mb-1.5 flex items-center justify-between">
+                      <span className="font-mono text-[9px] font-semibold tracking-wider text-slate-200 uppercase">
+                        Monitored Assets ({watchlist.length}/6)
+                      </span>
+                      <span className="font-mono text-[8.5px] text-[#10B981]">LIVE WATCH</span>
+                    </div>
+
+                    <form onSubmit={handleAddWatchlist} className="mb-1.5 flex items-center gap-1">
+                      <input
+                        type="text"
+                        data-testid="watchlist-add-input"
+                        value={watchlistInput}
+                        onChange={(e) => setWatchlistInput(e.target.value)}
+                        placeholder="Add domain (e.g. cloudflare.com)…"
+                        className="w-full rounded-md border border-white/10 bg-[#03060C]/85 px-2 py-1 font-mono text-[9.5px] text-slate-100 placeholder:text-slate-500 focus:border-[#10B981]/60 focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        data-testid="watchlist-add-btn"
+                        disabled={!watchlistInput.trim() || watchlist.length >= 6}
+                        title="Add Domain to Persistent Watchlist"
+                        className="inline-flex items-center justify-center rounded-md border border-[#10B981]/40 bg-[#10B981]/18 p-1 text-[#00FF87] transition hover:bg-[#10B981]/28 disabled:opacity-40 shrink-0"
+                      >
+                        <Plus className="h-3 w-3" />
+                      </button>
+                    </form>
+
+                    <div className="space-y-1">
+                      {watchlist.map((asset) => (
+                        <div
+                          key={asset.domain}
+                          className="flex items-center justify-between gap-1.5 rounded-md border border-white/[0.06] bg-white/[0.02] px-2 py-1 font-mono text-[9px]"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              openLiveToolsDrawer('domain-audit');
+                              void runDomainAudit(asset.domain);
+                            }}
+                            className="min-w-0 flex-1 text-left"
+                            title="Open Full Website Security Audit"
+                          >
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className={`h-1.5 w-1.5 rounded-full shrink-0 ${
+                                  asset.reachable === true
+                                    ? 'bg-[#00FF87]'
+                                    : asset.reachable === false
+                                      ? 'bg-[#FF2A55]'
+                                      : 'bg-slate-500'
+                                }`}
+                              />
+                              <span className="font-medium text-slate-100 truncate">
+                                {asset.domain}
+                              </span>
+                            </div>
+                            <div className="mt-0.5 text-[8.5px] text-slate-400 truncate">
+                              {asset.reachable !== null
+                                ? `${asset.reachable ? 'UP' : 'DOWN'}${asset.httpStatus ? ` · HTTP ${asset.httpStatus}` : ''}${asset.latencyMs ? ` · ${asset.latencyMs}ms` : ''}`
+                                : 'Click scan for live TLS & headers'}
+                            </div>
+                          </button>
+
+                          <div className="flex items-center gap-1 shrink-0">
+                            {asset.grade && (
+                              <span
+                                className={`rounded px-1 py-px text-[8.5px] font-bold ${
+                                  asset.grade === 'A+' || asset.grade === 'A'
+                                    ? 'bg-[#10B981]/20 text-[#00FF87]'
+                                    : asset.grade === 'B'
+                                      ? 'bg-[#38BDF8]/20 text-[#00E5FF]'
+                                      : 'bg-[#F59E0B]/20 text-[#FBBF24]'
+                                }`}
+                              >
+                                {asset.grade}
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => void scanWatchlistDomain(asset.domain)}
+                              title="Rescan Domain Posture"
+                              className="rounded p-0.5 text-slate-400 hover:text-[#00E5FF]"
+                            >
+                              <RefreshCw
+                                className={`h-2.5 w-2.5 ${asset.scanning ? 'animate-spin text-[#00FF87]' : ''}`}
+                              />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => removeWatchlistDomain(asset.domain)}
+                              title="Remove from Watchlist"
+                              className="rounded p-0.5 text-slate-500 hover:text-[#FF2A55]"
+                            >
+                              <Trash2 className="h-2.5 w-2.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
                   </div>
 
                   {/* 2. Live OSINT IP & Domain Tracer (Cloudflare DoH + Real GeoIP) */}

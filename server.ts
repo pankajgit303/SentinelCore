@@ -5,7 +5,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import analyzeHandler from './api/copilot/analyze.js';
 import chatHandler from './api/copilot/chat.js';
+import domainAuditHandler from './api/domain-audit.js';
 import healthHandler from './api/health.js';
+import threatFeedsHandler from './api/threat-feeds.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -18,6 +20,14 @@ async function createServer() {
 
   app.get('/api/health', (req, res) => {
     healthHandler(req, res);
+  });
+
+  app.get('/api/threat-feeds', async (req, res) => {
+    await threatFeedsHandler(req, res);
+  });
+
+  app.get('/api/domain-audit', async (req, res) => {
+    await domainAuditHandler(req, res);
   });
 
   app.post('/api/copilot/analyze', async (req, res) => {

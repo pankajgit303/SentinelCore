@@ -19,18 +19,33 @@ import type {
   CameraPresetId,
   CopilotAnalysis,
   CopilotChatMessage,
+  DomainAuditReport,
   GlobeCameraPresetId,
   GlobeMapStyle,
   HoverNodeInfo,
+  LiveToolsTab,
+  OperationMode,
   PlaybookId,
   ScenarioId,
   SiemEvent,
   SocState,
   SpatialViewMode,
+  ThreatFeedsPayload,
 } from '../types/soc';
+import {
+  analyzeRawServerLogs,
+  geolocateSuspiciousIps,
+  loadWatchlistFromStorage,
+  MAX_WATCHLIST_ASSETS,
+  SAMPLE_NGINX_ACCESS_LOG,
+  saveWatchlistToStorage,
+  type LogAnalysisReport,
+  type MonitoredAssetItem,
+} from '../services/logAnalyzer';
 import {
   fetchVisitorGeoIntel,
   measureLiveEdgeTelemetry,
+  sanitizeOsintTarget,
   traceLiveOsintTarget,
   type EdgeNetworkTelemetry,
   type OsintTraceResult,
@@ -88,6 +103,7 @@ const toastTimers = new Map<string, number>();
 export interface SocStore {
   socState: SocState;
   viewMode: SpatialViewMode;
+  operationMode: OperationMode;
   adminPolicy: AdminPolicySettings;
 
   // Spatial rails & overlays
@@ -102,6 +118,8 @@ export interface SocStore {
   mitreOpen: boolean;
   adminOpen: boolean;
   commandPaletteOpen: boolean;
+  liveToolsDrawerOpen: boolean;
+  liveToolsTab: LiveToolsTab;
   inspectedEvent: SiemEvent | null;
 
   // 3D selection & camera targets
@@ -126,6 +144,16 @@ export interface SocStore {
   osintLoading: boolean;
   osintError: string | null;
 
+  // Phase 5: Real-World CTI Feeds, Domain Security Auditor, Client-Side Log Analyzer & Watchlist
+  threatFeeds: ThreatFeedsPayload | null;
+  threatFeedsLoading: boolean;
+  domainAudit: DomainAuditReport | null;
+  domainAuditLoading: boolean;
+  domainAuditError: string | null;
+  logReport: LogAnalysisReport | null;
+  logGeoLoading: boolean;
+  watchlist: MonitoredAssetItem[];
+
   // AI SOC Copilot
   copilotAnalysis: CopilotAnalysis | null;
   analyzing: boolean;
@@ -140,6 +168,9 @@ export interface SocStore {
   dismissToast: (id: string) => void;
   setHoveredTarget: (info: HoverNodeInfo | null) => void;
   setViewMode: (mode: SpatialViewMode) => void;
+  setOperationMode: (mode: OperationMode) => void;
+  openLiveToolsDrawer: (tab?: LiveToolsTab) => void;
+  setLiveToolsDrawerOpen: (open: boolean) => void;
   setLeftRailOpen: (open: boolean) => void;
   setLeftRailTab: (tab: LeftRailTab) => void;
   setRightRailOpen: (open: boolean) => void;
@@ -175,6 +206,18 @@ export interface SocStore {
   runOsintTrace: (query: string) => Promise<void>;
   clearOsintTrace: () => void;
 
+  refreshThreatFeeds: (force?: boolean) => Promise<void>;
+  runDomainAudit: (rawDomain: string) => Promise<DomainAuditReport | null>;
+  exportDomainAuditReport: (format: 'md' | 'json') => void;
+  askCopilotForDomainFix: () => void;
+  analyzeLogsClientSide: (rawText: string, sourceName?: string) => Promise<void>;
+  loadSampleNginxLog: () => Promise<void>;
+  clearLogReport: () => void;
+  askCopilotForLogWafRules: () => void;
+  addWatchlistDomain: (rawDomain: string) => Promise<void>;
+  removeWatchlistDomain: (domain: string) => void;
+  scanWatchlistDomain: (domain: string) => Promise<void>;
+
   updatePolicy: (patch: Partial<AdminPolicySettings>) => void;
   toggleBlockedCountry: (countryCode: string) => void;
   tickSiem: (tickIndex: number) => void;
@@ -189,6 +232,7 @@ export interface SocStore {
 export const useSocStore = create<SocStore>((set, get) => ({
   socState: createInitialSocState(),
   viewMode: 'global',
+  operationMode: 'live-intel',
   adminPolicy: DEFAULT_ADMIN_POLICY,
 
   leftRailOpen: getInitialLeftOpen(),
@@ -201,6 +245,8 @@ export const useSocStore = create<SocStore>((set, get) => ({
   mitreOpen: false,
   adminOpen: false,
   commandPaletteOpen: false,
+  liveToolsDrawerOpen: false,
+  liveToolsTab: 'domain-audit',
   inspectedEvent: null,
 
   selectedNodeId: 'sentinel-core',
@@ -229,6 +275,15 @@ export const useSocStore = create<SocStore>((set, get) => ({
   osintTrace: null,
   osintLoading: false,
   osintError: null,
+
+  threatFeeds: null,
+  threatFeedsLoading: false,
+  domainAudit: null,
+  domainAuditLoading: false,
+  domainAuditError: null,
+  logReport: null,
+  logGeoLoading: false,
+  watchlist: loadWatchlistFromStorage(),
 
   copilotAnalysis: null,
   analyzing: false,
@@ -271,6 +326,54 @@ export const useSocStore = create<SocStore>((set, get) => ({
   setViewMode: (mode) => {
     socAudio.playClick();
     set({ viewMode: mode, hoveredTarget: null });
+  },
+
+  setOperationMode: (mode) => {
+    socAudio.playClick();
+    if (mode === 'live-intel' && get().socState.activeScenarioId !== null) {
+      set((s) => ({
+        operationMode: 'live-intel',
+        socState: runRestoreEngine(
+          s.socState,
+          new Date().toISOString(),
+          s.adminPolicy.defensePosture,
+        ),
+        copilotAnalysis: null,
+        replayStepIndex: null,
+        timelineExpanded: false,
+      }));
+      get().pushToast(
+        'success',
+        'LIVE INTEL Mode Active',
+        'Displaying genuine CISA KEV & Feodo C2 feeds, live Domain Audits, and client-side SIEM logs.',
+      );
+      return;
+    }
+    set({ operationMode: mode });
+    get().pushToast(
+      mode === 'live-intel' ? 'success' : 'warning',
+      mode === 'live-intel' ? 'LIVE INTEL Mode Active' : 'SIMULATION LAB Active',
+      mode === 'live-intel'
+        ? 'Real-world CTI feeds, Domain Security Auditor, and Watchlist online.'
+        : 'Interactive Indian critical infrastructure cyber drills ready.',
+    );
+  },
+
+  openLiveToolsDrawer: (tab) => {
+    socAudio.playClick();
+    set((s) => ({
+      operationMode: 'live-intel',
+      liveToolsDrawerOpen: true,
+      liveToolsTab: tab ?? s.liveToolsTab,
+      mitreOpen: false,
+      adminOpen: false,
+      cinematicMode: false,
+    }));
+  },
+
+  setLiveToolsDrawerOpen: (open) => {
+    socAudio.playClick();
+    set({ liveToolsDrawerOpen: open });
   },
 
   setLeftRailOpen: (open) => {
@@ -517,6 +620,296 @@ export const useSocStore = create<SocStore>((set, get) => ({
   clearOsintTrace: () => {
     socAudio.playClick();
     set({ osintTrace: null, osintError: null });
+  },
+
+  refreshThreatFeeds: async (force = false) => {
+    if (get().threatFeedsLoading) return;
+    set({ threatFeedsLoading: true });
+    try {
+      const res = await fetch(`/api/threat-feeds${force ? '?refresh=1' : ''}`);
+      if (res.ok) {
+        const data = (await res.json()) as ThreatFeedsPayload;
+        set({ threatFeeds: data });
+      }
+    } catch {
+      // Silent graceful degradation
+    } finally {
+      set({ threatFeedsLoading: false });
+    }
+  },
+
+  runDomainAudit: async (rawDomain) => {
+    const clean = sanitizeOsintTarget(rawDomain);
+    if (!clean) return null;
+    socAudio.playClick();
+    set({ domainAuditLoading: true, domainAuditError: null, operationMode: 'live-intel' });
+
+    try {
+      const res = await fetch(`/api/domain-audit?domain=${encodeURIComponent(clean)}`);
+      const payload = (await res.json()) as DomainAuditReport & { error?: string };
+      if (!res.ok || payload.error) {
+        throw new Error(payload.error ?? `Audit failed (HTTP ${res.status})`);
+      }
+
+      set((s) => {
+        const updatedWatchlist = s.watchlist.map((item) =>
+          item.domain === payload.domain
+            ? {
+                ...item,
+                scanning: false,
+                reachable: payload.reachable,
+                httpStatus: payload.httpStatus,
+                latencyMs: payload.latencyMs,
+                score: payload.score,
+                grade: payload.grade,
+                sslDaysRemaining: payload.tls.daysRemaining,
+                serverCity: payload.serverGeo?.city ?? item.serverCity,
+                serverCountryCode: payload.serverGeo?.countryCode ?? item.serverCountryCode,
+                lat: payload.serverGeo?.lat ?? item.lat,
+                lon: payload.serverGeo?.lon ?? item.lon,
+                lastScannedIst: payload.scannedAtIst,
+                error: null,
+              }
+            : item,
+        );
+        saveWatchlistToStorage(updatedWatchlist);
+
+        return {
+          domainAudit: payload,
+          domainAuditLoading: false,
+          domainAuditError: null,
+          watchlist: updatedWatchlist,
+          viewMode: 'global',
+          globeCoordTarget: payload.serverGeo
+            ? {
+                lat: payload.serverGeo.lat,
+                lon: payload.serverGeo.lon,
+                zoom: 5.4,
+                pitch: 34,
+                label: `${payload.domain} (Grade ${payload.grade})`,
+                nonce: (s.globeCoordTarget?.nonce ?? 0) + 1,
+              }
+            : s.globeCoordTarget,
+        };
+      });
+
+      get().pushToast(
+        payload.score >= 75 ? 'success' : payload.score >= 50 ? 'warning' : 'critical',
+        `Domain Audit · ${payload.domain} → Grade ${payload.grade}`,
+        `Score ${payload.score}/100 · ${payload.tls.protocol ?? 'TLS'} (${payload.tls.daysRemaining ?? '?'}d left) · ${payload.latencyMs} ms.`,
+      );
+      return payload;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to audit domain.';
+      set({ domainAuditLoading: false, domainAuditError: msg });
+      get().pushToast('warning', 'Domain Audit Rejected', msg);
+      return null;
+    }
+  },
+
+  exportDomainAuditReport: (format) => {
+    const report = get().domainAudit;
+    if (!report) return;
+    socAudio.playClick();
+
+    const content =
+      format === 'json'
+        ? JSON.stringify(report, null, 2)
+        : [
+            `# SentinelCore 3D — Live Website Security Posture Report`,
+            ``,
+            `- **Domain**: \`${report.domain}\` (\`${report.resolvedIp ?? 'Unresolved'}\`)`,
+            `- **Scanned At**: ${report.scannedAtIst}`,
+            `- **Security Grade**: **${report.grade}** (${report.score}/100)`,
+            `- **HTTP Reachability**: ${report.reachable ? 'ONLINE' : 'UNREACHABLE'} (HTTP ${report.httpStatus ?? 'N/A'} · ${report.latencyMs} ms)`,
+            `- **Physical Hosting**: ${report.serverGeo ? `${report.serverGeo.city}, ${report.serverGeo.country} (${report.serverGeo.asn} · ${report.serverGeo.isp})` : 'Anycast Edge'}`,
+            ``,
+            `## TLS / SSL Inspection`,
+            `- **Protocol / Cipher**: ${report.tls.protocol ?? 'N/A'} · ${report.tls.cipher ?? 'N/A'}`,
+            `- **Certificate Issuer**: ${report.tls.issuer ?? 'N/A'}`,
+            `- **Days Until Expiry**: ${report.tls.daysRemaining ?? 'N/A'} days (${report.tls.validTo ?? 'N/A'})`,
+            ``,
+            `## DNS & Anti-Spoofing (Cloudflare DoH)`,
+            `- **SPF Policy**: ${report.dns.spfPresent ? `PASS (\`${report.dns.spfRecord}\`)` : 'MISSING'}`,
+            `- **DMARC Policy**: ${report.dns.dmarcPresent ? `PASS (\`${report.dns.dmarcRecord}\`)` : 'MISSING'}`,
+            `- **A Records**: ${report.dns.aRecords.join(', ') || 'None'}`,
+            ``,
+            `## OWASP HTTP Security Header Checks`,
+            ...report.headers.map(
+              (h) =>
+                `- **[${h.status.toUpperCase()}] ${h.header}** (${h.pointsEarned}/${h.maxPoints} pts): ${h.value ? `\`${h.value}\`` : `Missing — Recommended: \`${h.recommendation}\``}`,
+            ),
+            ``,
+            `## Recommended Vercel Hardening (\`vercel.json\`)`,
+            '```json',
+            report.remediationSnippets.vercelJson,
+            '```',
+            ``,
+            `## Recommended Nginx Hardening`,
+            '```nginx',
+            report.remediationSnippets.nginxConf,
+            '```',
+          ].join('\n');
+
+    const mime =
+      format === 'md' ? 'text/markdown;charset=utf-8' : 'application/json;charset=utf-8';
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `security-audit-${report.domain}.${format}`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  },
+
+  askCopilotForDomainFix: () => {
+    const report = get().domainAudit;
+    if (!report) return;
+    const missing = report.headers.filter((h) => h.status !== 'pass').map((h) => h.header);
+    const prompt = `Live Domain Security Audit for ${report.domain} scored ${report.score}/100 (Grade ${report.grade}). TLS=${report.tls.protocol ?? 'none'} (${report.tls.daysRemaining ?? 0}d left), SPF=${report.dns.spfPresent}, DMARC=${report.dns.dmarcPresent}. Missing/weak headers: ${missing.join(', ') || 'None'}. Provide concise production Vercel/Next.js and Nginx security header fixes.`;
+    set({ rightRailOpen: true, liveToolsDrawerOpen: false });
+    void get().sendChat(prompt);
+  },
+
+  analyzeLogsClientSide: async (rawText, sourceName = 'Uploaded Access Log') => {
+    if (!rawText.trim()) return;
+    socAudio.playClick();
+    const initial = analyzeRawServerLogs(rawText, sourceName, formatIST());
+    set({
+      operationMode: 'live-intel',
+      logReport: initial,
+      logGeoLoading: initial.suspiciousIps.length > 0,
+    });
+
+    get().pushToast(
+      initial.detections.length > 0 ? 'critical' : 'success',
+      `Client-Side Log Analysis · ${initial.parsedEntries} Entries`,
+      initial.detections.length > 0
+        ? `Detected ${initial.detections.length} attack signatures across ${initial.suspiciousIps.length} public attacker IPs.`
+        : 'Zero malicious signatures detected in log batch.',
+    );
+
+    if (initial.suspiciousIps.length > 0) {
+      const enrichedIps = await geolocateSuspiciousIps(initial.suspiciousIps);
+      set((s) => ({
+        logGeoLoading: false,
+        logReport: s.logReport ? { ...s.logReport, suspiciousIps: enrichedIps } : null,
+      }));
+    }
+  },
+
+  loadSampleNginxLog: async () => {
+    await get().analyzeLogsClientSide(SAMPLE_NGINX_ACCESS_LOG, 'Sample Production Nginx Combined Log');
+  },
+
+  clearLogReport: () => {
+    socAudio.playClick();
+    set({ logReport: null, logGeoLoading: false });
+  },
+
+  askCopilotForLogWafRules: () => {
+    const report = get().logReport;
+    if (!report) return;
+    set({ rightRailOpen: true, liveToolsDrawerOpen: false });
+    void get().sendChat(report.anonymizedCopilotSummary);
+  },
+
+  addWatchlistDomain: async (rawDomain) => {
+    const clean = sanitizeOsintTarget(rawDomain);
+    if (!clean || !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/i.test(clean)) {
+      get().pushToast('warning', 'Invalid Watchlist Domain', 'Enter a valid public domain (e.g., github.com).');
+      return;
+    }
+    const existing = get().watchlist;
+    if (existing.some((w) => w.domain === clean)) {
+      await get().scanWatchlistDomain(clean);
+      return;
+    }
+    if (existing.length >= MAX_WATCHLIST_ASSETS) {
+      get().pushToast('warning', 'Watchlist Full (6/6)', 'Remove an asset before adding another domain.');
+      return;
+    }
+
+    const newItem: MonitoredAssetItem = {
+      domain: clean,
+      addedAtIst: formatIST(),
+      scanning: true,
+      reachable: null,
+      httpStatus: null,
+      latencyMs: null,
+      score: null,
+      grade: null,
+      sslDaysRemaining: null,
+      serverCity: null,
+      serverCountryCode: null,
+      lat: null,
+      lon: null,
+      lastScannedIst: null,
+    };
+    const nextList = [newItem, ...existing];
+    saveWatchlistToStorage(nextList);
+    set({ watchlist: nextList });
+    await get().scanWatchlistDomain(clean);
+  },
+
+  removeWatchlistDomain: (domain) => {
+    socAudio.playClick();
+    const nextList = get().watchlist.filter((w) => w.domain !== domain);
+    saveWatchlistToStorage(nextList);
+    set({ watchlist: nextList });
+  },
+
+  scanWatchlistDomain: async (domain) => {
+    set((s) => ({
+      watchlist: s.watchlist.map((w) => (w.domain === domain ? { ...w, scanning: true, error: null } : w)),
+    }));
+
+    try {
+      const res = await fetch(`/api/domain-audit?domain=${encodeURIComponent(domain)}`);
+      const payload = (await res.json()) as DomainAuditReport & { error?: string };
+      if (!res.ok || payload.error) {
+        throw new Error(payload.error ?? `HTTP ${res.status}`);
+      }
+
+      set((s) => {
+        const nextList = s.watchlist.map((w) =>
+          w.domain === domain
+            ? {
+                ...w,
+                scanning: false,
+                reachable: payload.reachable,
+                httpStatus: payload.httpStatus,
+                latencyMs: payload.latencyMs,
+                score: payload.score,
+                grade: payload.grade,
+                sslDaysRemaining: payload.tls.daysRemaining,
+                serverCity: payload.serverGeo?.city ?? null,
+                serverCountryCode: payload.serverGeo?.countryCode ?? null,
+                lat: payload.serverGeo?.lat ?? null,
+                lon: payload.serverGeo?.lon ?? null,
+                lastScannedIst: payload.scannedAtIst,
+                error: null,
+              }
+            : w,
+        );
+        saveWatchlistToStorage(nextList);
+        return {
+          watchlist: nextList,
+          domainAudit: s.domainAudit?.domain === domain || !s.domainAudit ? payload : s.domainAudit,
+        };
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Scan failed';
+      set((s) => {
+        const nextList = s.watchlist.map((w) =>
+          w.domain === domain ? { ...w, scanning: false, reachable: false, error: msg } : w,
+        );
+        saveWatchlistToStorage(nextList);
+        return { watchlist: nextList };
+      });
+    }
   },
 
   runOsintTrace: async (query) => {
@@ -788,6 +1181,8 @@ export const useSocStore = create<SocStore>((set, get) => ({
     const immediate = buildLocalThreatAnalysis(scenarioId);
 
     set((s) => ({
+      operationMode: 'simulation-lab',
+      liveToolsDrawerOpen: false,
       socState: runScenarioEngine(
         s.socState,
         scenarioId,
@@ -1021,6 +1416,10 @@ export const useSocStore = create<SocStore>((set, get) => ({
     const s = get();
     if (s.commandPaletteOpen) {
       set({ commandPaletteOpen: false });
+      return true;
+    }
+    if (s.liveToolsDrawerOpen) {
+      set({ liveToolsDrawerOpen: false });
       return true;
     }
     if (s.inspectedEvent) {

@@ -70,6 +70,13 @@ Includes a live **Cyber Kill-Chain Stepper** (`Reconnaissance → Initial Access
   - Delivers executive briefings, AI reasoning traces, 1-click copyable IOC cards, contextual chat, and **1-Click SOAR Playbooks** (`Geo-Block Source ASN`, `Isolate Host`, `Deploy Zero-Trust Shield`, `Revoke IAM Tokens`, `Dismiss False Positive`)—falling back seamlessly to SentinelCore's deterministic local SOC intelligence engine with **zero `404`/`500` errors** when `GEMINI_API_KEY` is not configured.
 - **Command Palette (`⌘K` / `Ctrl+K`) & SecOps Admin Policy (`S`):** Linear-style quick command launcher, **Autonomous AI Mitigation** (~4.5s auto-shielding), **Demo Autopilot Mode** (12s continuous showcase loop), **Zero-Trust / Full Lockdown** posture controls, and a synthesized **Web Audio API** cyber soundscape (muted by default).
 
+### 5. Real-World Production Utility Engine (`LIVE INTEL` vs `SIMULATION LAB` — Zero API Key Required)
+A dedicated top-bar mode toggle separates **genuine live cybersecurity tooling (`LIVE INTEL` / `LIVE DATA`)** from **interactive critical infrastructure drills (`SIMULATION LAB` / `SIMULATED DRILL`)**:
+- **Live Domain Security Posture Auditor (`/api/domain-audit`):** SSRF-hardened serverless scanner (blocking private RFC1918, loopback, link-local, and cloud IMDS ranges + DNS-rebinding checks) that inspects any public domain's real **TLS/SSL certificate** (`TLSv1.3`/`TLSv1.2`, issuer, SANs, days until expiry), **6 OWASP HTTP Security Headers** (`HSTS`, `CSP`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`), and **Cloudflare DoH `SPF`/`DMARC` anti-spoofing records**, computing a deterministic **`A+` to `F` (`0–100`) Security Grade**, flying the 3D Satellite Globe to the server's physical location, and generating copyable Nginx/Vercel/Next.js hardening fixes + `.MD`/`.JSON` posture reports.
+- **100% Client-Side Drag-and-Drop SIEM Log Analyzer:** Parses real `.log`, `.txt`, and `.json` Nginx/Apache Combined & JSON access logs strictly in browser memory (zero raw log upload), computing `2xx/3xx/4xx/5xx` distributions, detecting **`SQLi`**, **`XSS`**, **`Path Traversal`**, **`Secret/Admin Probing (/.env, /.git, /wp-login)`**, and **`High-Rate 401/403 Brute-Force`**, geolocating the Top 5 suspicious public IPs onto the 3D Globe as attacker arcs, and sending only anonymized aggregate counts to the AI SOC Copilot for production Cloudflare WAF / Nginx / `fail2ban` rules.
+- **Live Public Threat Intelligence Feeds (`/api/threat-feeds`):** 15-minute cached serverless aggregator pulling actively exploited **CISA KEV** CVEs and **abuse.ch Feodo Tracker** active botnet C2 IPs directly onto the 3D Satellite Globe with live warning beacons (plus optional `ABUSEIPDB_API_KEY` enrichment).
+- **Persistent Personal Asset Watchlist (`localStorage`):** Pin up to 6 production domains inside the Left Tactical Rail (`Monitored Assets`) to track live reachability (`UP`/`DOWN`), HTTP status, measured latency (`ms`), and last-scanned Security Grade across sessions.
+
 ---
 
 ## Project Architecture
@@ -80,7 +87,9 @@ sentinelcore-3d/
 │   ├── copilot/
 │   │   ├── analyze.ts                # POST /api/copilot/analyze — Gemini 2.5 Flash + offline fallback
 │   │   └── chat.ts                   # POST /api/copilot/chat    — Contextual analyst Q&A
-│   └── health.ts                     # GET  /api/health          — Service & engine health check
+│   ├── domain-audit.ts               # GET  /api/domain-audit    — SSRF-safe TLS, OWASP headers & SPF/DMARC auditor
+│   ├── health.ts                     # GET  /api/health          — Service & engine health check
+│   └── threat-feeds.ts               # GET  /api/threat-feeds    — Cached CISA KEV + abuse.ch Feodo C2 aggregator
 ├── public/
 │   └── og-preview.jpg                # 1200x630 Open Graph / LinkedIn / X social preview card
 ├── src/
@@ -100,6 +109,7 @@ sentinelcore-3d/
 │   │   └── modals/                   # Slide-over drawers & interactive inspectors
 │   │       ├── AdminPolicyDrawer.tsx
 │   │       ├── CommandPaletteModal.tsx
+│   │       ├── LiveSecurityWorkspaceDrawer.tsx
 │   │       ├── MitreMatrixDrawer.tsx
 │   │       └── PacketInspectorModal.tsx
 │   ├── data/                         # Geospatial hubs, 3D topology nodes & MITRE ATT&CK definitions
@@ -120,8 +130,10 @@ sentinelcore-3d/
 │   │   ├── socEngine.ts
 │   │   └── socEngine.test.ts         # Node native unit, OSINT & serverless API test suite
 │   ├── server/
-│   │   └── copilotService.ts         # Shared server-side Gemini AI + deterministic fallback service
+│   │   ├── copilotService.ts         # Shared server-side Gemini AI + deterministic fallback service
+│   │   └── securityToolsService.ts   # SSRF guard, live TLS/header/DoH domain auditor & CISA/Feodo CTI cache
 │   ├── services/
+│   │   ├── logAnalyzer.ts            # 100% client-side Nginx/Apache/JSON SIEM log parser & Watchlist storage
 │   │   └── realGeoIntel.ts           # Live Visitor GeoIP, Cloudflare DoH OSINT, Subsea & Solar GeoJSON
 │   ├── store/
 │   │   └── useSocStore.ts            # Centralized Zustand spatial UI, telemetry & SOAR store

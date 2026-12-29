@@ -1,5 +1,9 @@
 export type SpatialViewMode = 'global' | 'topology';
 
+export type OperationMode = 'live-intel' | 'simulation-lab';
+
+export type LiveToolsTab = 'domain-audit' | 'log-analyzer' | 'threat-feeds';
+
 export type GlobeMapStyle = 'satellite' | 'tactical-dark' | 'hybrid';
 
 export type DefensePosture = 'standard' | 'zero-trust' | 'lockdown';
@@ -354,4 +358,104 @@ export interface CameraTelemetry {
   altitudeKm: number;
   fps: number;
   zoom?: number;
+}
+
+export interface CisaKevVulnerability {
+  cveID: string;
+  vendorProject: string;
+  product: string;
+  vulnerabilityName: string;
+  dateAdded: string;
+  dueDate: string;
+  requiredAction: string;
+  knownRansomwareCampaignUse: string;
+}
+
+export interface FeodoC2Entry {
+  ip_address: string;
+  port: number;
+  malware: string;
+  status: string;
+  country: string;
+  as_number: number | null;
+  as_name: string;
+  first_seen: string;
+  last_online: string;
+  lat: number;
+  lon: number;
+}
+
+export interface ThreatFeedsPayload {
+  fetchedAtIst: string;
+  cachedUntilMs: number;
+  kevSource: 'live-cisa' | 'fallback-snapshot';
+  feodoSource: 'live-abusech' | 'fallback-snapshot';
+  abuseIpDbEnabled: boolean;
+  cisaKev: CisaKevVulnerability[];
+  feodoC2: FeodoC2Entry[];
+}
+
+export interface SecurityHeaderCheck {
+  header: string;
+  label: string;
+  present: boolean;
+  value: string | null;
+  pointsEarned: number;
+  maxPoints: number;
+  status: 'pass' | 'warn' | 'fail';
+  recommendation: string;
+}
+
+export interface TlsInspectionResult {
+  supported: boolean;
+  protocol: string | null;
+  cipher: string | null;
+  issuer: string | null;
+  subjectCn: string | null;
+  sanCount: number;
+  validFrom: string | null;
+  validTo: string | null;
+  daysRemaining: number | null;
+  authorized: boolean;
+}
+
+export interface DnsSecurityResult {
+  aRecords: string[];
+  aaaaRecords: string[];
+  mxRecords: string[];
+  spfPresent: boolean;
+  spfRecord: string | null;
+  dmarcPresent: boolean;
+  dmarcRecord: string | null;
+}
+
+export type SecurityGrade = 'A+' | 'A' | 'B' | 'C' | 'D' | 'F';
+
+export interface DomainAuditReport {
+  domain: string;
+  scannedAtIst: string;
+  reachable: boolean;
+  finalUrl: string;
+  httpStatus: number | null;
+  latencyMs: number;
+  serverBanner: string | null;
+  score: number;
+  grade: SecurityGrade;
+  resolvedIp: string | null;
+  serverGeo: {
+    city: string;
+    country: string;
+    countryCode: string;
+    lat: number;
+    lon: number;
+    isp: string;
+    asn: string;
+  } | null;
+  tls: TlsInspectionResult;
+  dns: DnsSecurityResult;
+  headers: SecurityHeaderCheck[];
+  remediationSnippets: {
+    vercelJson: string;
+    nginxConf: string;
+  };
 }

@@ -6,7 +6,9 @@ import path from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import analyzeHandler from './api/copilot/analyze.js';
 import chatHandler from './api/copilot/chat.js';
+import domainAuditHandler from './api/domain-audit.js';
 import healthHandler from './api/health.js';
+import threatFeedsHandler from './api/threat-feeds.js';
 
 const rootDir = import.meta.dirname;
 
@@ -22,6 +24,14 @@ function sentinelCopilotApiPlugin(): Plugin {
       const pathname = req.url?.split('?')[0];
       if (pathname === '/api/health') {
         healthHandler(req, res);
+        return;
+      }
+      if (pathname === '/api/threat-feeds') {
+        void threatFeedsHandler(req, res);
+        return;
+      }
+      if (pathname === '/api/domain-audit') {
+        void domainAuditHandler(req, res);
         return;
       }
       if (pathname === '/api/copilot/analyze') {

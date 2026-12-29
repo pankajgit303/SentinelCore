@@ -495,6 +495,11 @@ export function RealWorldGlobe({
   const updatePolicy = useSocStore((s) => s.updatePolicy);
   const drillDownDataCenter = useSocStore((s) => s.drillDownDataCenter);
   const flyToGlobeCoordinates = useSocStore((s) => s.flyToGlobeCoordinates);
+  const operationMode = useSocStore((s) => s.operationMode);
+  const threatFeeds = useSocStore((s) => s.threatFeeds);
+  const domainAudit = useSocStore((s) => s.domainAudit);
+  const logReport = useSocStore((s) => s.logReport);
+  const openLiveToolsDrawer = useSocStore((s) => s.openLiveToolsDrawer);
 
   const [popupHubId, setPopupHubId] = useState<string | null>(null);
   const [popupPos, setPopupPos] = useState<{ x: number; y: number } | null>(null);
@@ -650,6 +655,92 @@ export function RealWorldGlobe({
       });
     }
 
+    // 3b. Live Audited Website Server Geodesic Inspection Arc (LIVE INTEL Mode)
+    if (operationMode === 'live-intel' && domainAudit?.serverGeo) {
+      const originLat = visitorIntel ? visitorIntel.lat : DATA_CENTERS[0].lat;
+      const originLon = visitorIntel ? visitorIntel.lon : DATA_CENTERS[0].lon;
+      const sg = domainAudit.serverGeo;
+      const segs = buildGreatCircleSegments(originLon, originLat, sg.lon, sg.lat, 52);
+      segs.forEach((coords, si) => {
+        features.push({
+          type: 'Feature',
+          properties: {
+            color: '#10B981',
+            glowOpacity: 0.34,
+            glowWidth: 5.5,
+            coreOpacity: 0.92,
+            coreWidth: 2.0,
+          },
+          geometry: { type: 'LineString', coordinates: coords },
+        });
+        pulseTracks.push({
+          id: `audit-pulse-${si}`,
+          points: coords,
+          color: '#00FF87',
+          speed: 0.46,
+          phase: 0.2,
+        });
+      });
+
+      deckArcs.push({
+        id: 'deck-domain-audit',
+        source: [originLon, originLat],
+        target: [sg.lon, sg.lat],
+        sourceColor: [16, 185, 129, 230],
+        targetColor: [0, 229, 255, 240],
+        width: 2.8,
+        height: 0.4,
+      });
+    }
+
+    // 3c. Real Client-Side SIEM Log Attacker Arcs -> User Server / Analyst Terminal (LIVE INTEL Mode)
+    if (operationMode === 'live-intel' && logReport && logReport.suspiciousIps.length > 0) {
+      const targetLat = visitorIntel ? visitorIntel.lat : DATA_CENTERS[0].lat;
+      const targetLon = visitorIntel ? visitorIntel.lon : DATA_CENTERS[0].lon;
+
+      logReport.suspiciousIps.forEach((suspect, idx) => {
+        if (!suspect.geo) return;
+        const segs = buildGreatCircleSegments(
+          suspect.geo.lon,
+          suspect.geo.lat,
+          targetLon,
+          targetLat,
+          56,
+        );
+        const col = idx === 0 ? '#FF1E56' : '#FF7B00';
+        segs.forEach((coords, si) => {
+          features.push({
+            type: 'Feature',
+            properties: {
+              color: col,
+              glowOpacity: 0.42,
+              glowWidth: 6.5,
+              coreOpacity: 0.94,
+              coreWidth: 2.3,
+            },
+            geometry: { type: 'LineString', coordinates: coords },
+          });
+          pulseTracks.push({
+            id: `log-atk-${suspect.ip}-${si}`,
+            points: coords,
+            color: col,
+            speed: 0.64,
+            phase: (idx * 0.24) % 1,
+          });
+        });
+
+        deckArcs.push({
+          id: `deck-log-atk-${suspect.ip}`,
+          source: [suspect.geo.lon, suspect.geo.lat],
+          target: [targetLon, targetLat],
+          sourceColor: idx === 0 ? [255, 30, 86, 240] : [255, 123, 0, 235],
+          targetColor: [255, 42, 85, 250],
+          width: 3.2,
+          height: 0.44 + idx * 0.05,
+        });
+      });
+    }
+
     // 4. Active Threat Simulation Strike Arcs (or Mitigated Emerald Shield Pulse)
     if (activeScenario) {
       const primaryTarget = GEO_HUB_MAP[activeScenario.targetHubId] ?? DATA_CENTERS[0];
@@ -754,6 +845,9 @@ export function RealWorldGlobe({
     activeScenario,
     adminPolicy.blockedCountries,
     adminPolicy.dataLocalizationLock,
+    domainAudit,
+    logReport,
+    operationMode,
     osintTrace,
     visitorIntel,
   ]);
@@ -1333,7 +1427,101 @@ export function RealWorldGlobe({
         .addTo(map);
       extraMarkersRef.current.push(om);
     }
-  }, [osintTrace, visitorIntel, visitorIpMasked]);
+
+    // Plot Real Active Botnet C2 Infrastructure from abuse.ch Feodo Tracker in LIVE INTEL mode
+    if (operationMode === 'live-intel' && threatFeeds?.feodoC2) {
+      threatFeeds.feodoC2.slice(0, 12).forEach((c2) => {
+        const el = document.createElement('div');
+        el.setAttribute('data-testid', 'feodo-c2-marker');
+        el.className = 'group relative flex items-center justify-center cursor-pointer select-none';
+        el.style.width = '18px';
+        el.style.height = '18px';
+        el.innerHTML = `
+          <span class="sentinel-beacon-pulse-fast pointer-events-none absolute left-1/2 top-1/2 h-4 w-4 rounded-full border border-[#FF7B00]/80 bg-[#FF1E56]/20"></span>
+          <span class="pointer-events-none relative h-2 w-2 rounded-full border border-[#FFB74D] bg-[#FF1E56] shadow-[0_0_8px_#FF1E56]"></span>
+          <div class="pointer-events-none absolute left-1/2 bottom-4 hidden group-hover:block -translate-x-1/2 whitespace-nowrap rounded border border-[#FF1E56]/55 bg-[#03060C]/92 px-1.5 py-0.5 font-mono text-[8.5px] font-semibold text-[#FCA5A5] shadow-lg">
+            LIVE C2 · ${c2.malware} · ${c2.ip_address}:${c2.port} (${c2.country})
+          </div>
+        `;
+        el.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          openLiveToolsDrawer('threat-feeds');
+          map.flyTo({
+            center: [c2.lon, c2.lat],
+            zoom: 6.2,
+            pitch: 34,
+            duration: 1500,
+            essential: true,
+          });
+        });
+        const cm = new maplibregl.Marker({ element: el, anchor: 'center' })
+          .setLngLat([c2.lon, c2.lat])
+          .addTo(map);
+        extraMarkersRef.current.push(cm);
+      });
+    }
+
+    // Plot Real Audited Website Server Beacon in LIVE INTEL mode
+    if (operationMode === 'live-intel' && domainAudit?.serverGeo) {
+      const sg = domainAudit.serverGeo;
+      const el = document.createElement('div');
+      el.setAttribute('data-testid', 'audited-domain-marker');
+      el.className = 'relative flex items-center justify-center cursor-pointer select-none';
+      el.style.width = '26px';
+      el.style.height = '26px';
+      el.innerHTML = `
+        <span class="sentinel-beacon-pulse pointer-events-none absolute left-1/2 top-1/2 h-6 w-6 rounded-full border border-[#10B981] bg-[#10B981]/20"></span>
+        <span class="pointer-events-none relative h-2.5 w-2.5 rounded-full border-2 border-white bg-[#10B981] shadow-[0_0_12px_#10B981]"></span>
+        <div class="pointer-events-none absolute left-1/2 top-6 -translate-x-1/2 whitespace-nowrap rounded-md border border-[#10B981]/55 bg-[#03060C]/92 px-1.5 py-0.5 font-mono text-[8.5px] font-semibold text-[#6EE7B7] shadow-xl">
+          AUDIT · ${domainAudit.domain} · GRADE ${domainAudit.grade} (${domainAudit.score}/100)
+        </div>
+      `;
+      el.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        openLiveToolsDrawer('domain-audit');
+      });
+      const dm = new maplibregl.Marker({ element: el, anchor: 'center' })
+        .setLngLat([sg.lon, sg.lat])
+        .addTo(map);
+      extraMarkersRef.current.push(dm);
+    }
+
+    // Plot Real Geolocated Log Attacker Beacons from Client-Side SIEM Log Analyzer
+    if (operationMode === 'live-intel' && logReport?.suspiciousIps) {
+      logReport.suspiciousIps.forEach((suspect) => {
+        if (!suspect.geo) return;
+        const el = document.createElement('div');
+        el.setAttribute('data-testid', 'log-attacker-marker');
+        el.className = 'relative flex items-center justify-center cursor-pointer select-none';
+        el.style.width = '24px';
+        el.style.height = '24px';
+        el.innerHTML = `
+          <span class="sentinel-beacon-pulse-fast pointer-events-none absolute left-1/2 top-1/2 h-6 w-6 rounded-full border border-[#FF1E56] bg-[#FF1E56]/25"></span>
+          <span class="pointer-events-none relative h-2.5 w-2.5 rounded-full border border-white bg-[#FF1E56] shadow-[0_0_12px_#FF1E56]"></span>
+          <div class="pointer-events-none absolute left-1/2 bottom-6 -translate-x-1/2 whitespace-nowrap rounded-md border border-[#FF1E56]/60 bg-[#03060C]/92 px-1.5 py-0.5 font-mono text-[8.5px] font-semibold text-[#FDA4AF] shadow-xl">
+            LOG ATTACKER · ${suspect.ip} (${suspect.triggeredRules.join('+')})
+          </div>
+        `;
+        el.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          openLiveToolsDrawer('log-analyzer');
+        });
+        const lm = new maplibregl.Marker({ element: el, anchor: 'center' })
+          .setLngLat([suspect.geo.lon, suspect.geo.lat])
+          .addTo(map);
+        extraMarkersRef.current.push(lm);
+      });
+    }
+  }, [
+    domainAudit,
+    logReport,
+    openLiveToolsDrawer,
+    operationMode,
+    osintTrace,
+    threatFeeds,
+    visitorIntel,
+    visitorIpMasked,
+  ]);
 
   // Respond to Bottom Command Dock Camera Presets
   useEffect(() => {

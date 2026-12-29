@@ -4,14 +4,17 @@ import {
   Clock,
   Eye,
   EyeOff,
+  Flame,
   Globe2,
   Grid3X3,
   Network,
   PanelLeft,
+  Radio,
   RotateCcw,
   Search,
   Shield,
   ShieldAlert,
+  ShieldCheck,
   SlidersHorizontal,
   Volume2,
   VolumeX,
@@ -67,14 +70,18 @@ function MiniSparkline({
 export function TopTelemetryBar() {
   const socState = useSocStore((s) => s.socState);
   const viewMode = useSocStore((s) => s.viewMode);
+  const operationMode = useSocStore((s) => s.operationMode);
   const adminPolicy = useSocStore((s) => s.adminPolicy);
   const cinematicMode = useSocStore((s) => s.cinematicMode);
   const mitreOpen = useSocStore((s) => s.mitreOpen);
   const adminOpen = useSocStore((s) => s.adminOpen);
+  const liveToolsDrawerOpen = useSocStore((s) => s.liveToolsDrawerOpen);
   const leftRailOpen = useSocStore((s) => s.leftRailOpen);
   const rightRailOpen = useSocStore((s) => s.rightRailOpen);
 
   const setViewMode = useSocStore((s) => s.setViewMode);
+  const setOperationMode = useSocStore((s) => s.setOperationMode);
+  const openLiveToolsDrawer = useSocStore((s) => s.openLiveToolsDrawer);
   const setCommandPaletteOpen = useSocStore((s) => s.setCommandPaletteOpen);
   const setMitreOpen = useSocStore((s) => s.setMitreOpen);
   const setAdminOpen = useSocStore((s) => s.setAdminOpen);
@@ -195,10 +202,51 @@ export function TopTelemetryBar() {
           </button>
         </div>
 
+        {/* Clear Mode Separation: LIVE INTEL (Real-World CTI/Audit) vs SIMULATION LAB (Drills) */}
+        <div
+          data-testid="operation-mode-switcher"
+          role="group"
+          aria-label="Operational Data Mode"
+          className="hidden sm:flex items-center rounded-lg border border-white/[0.08] bg-[#03060C]/75 p-0.5 shrink-0"
+        >
+          <button
+            type="button"
+            data-testid="mode-btn-live-intel"
+            onClick={() => setOperationMode('live-intel')}
+            title="Real-World Mode: Live CISA KEV & Feodo C2 Feeds, Domain Security Audit & SIEM Log Analyzer"
+            className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-mono text-[9.5px] font-semibold tracking-wider whitespace-nowrap transition ${
+              operationMode === 'live-intel'
+                ? 'bg-[#10B981]/22 text-[#00FF87] shadow-[inset_0_1px_0_rgba(16,185,129,0.35)]'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Radio className="h-2.5 w-2.5 shrink-0" />
+            <span>LIVE INTEL</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="mode-btn-simulation-lab"
+            onClick={() => setOperationMode('simulation-lab')}
+            title="Simulation Lab: Interactive Indian Critical Infrastructure Attack Drills"
+            className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-mono text-[9.5px] font-semibold tracking-wider whitespace-nowrap transition ${
+              operationMode === 'simulation-lab'
+                ? 'bg-[#F59E0B]/22 text-[#FBBF24] shadow-[inset_0_1px_0_rgba(245,158,11,0.35)]'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Flame className="h-2.5 w-2.5 shrink-0" />
+            <span className="hidden xl:inline">SIMULATION LAB</span>
+            <span className="xl:hidden">SIM LAB</span>
+          </button>
+        </div>
+
         {/* Live Threat Posture Badge */}
         <div
           data-testid="threat-posture-badge"
-          className={`hidden md:inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 font-mono text-[10px] font-semibold tracking-wider whitespace-nowrap ${postureChip.bg}`}
+          className={`${
+            threatLevel === 'NOMINAL' ? 'hidden xl:inline-flex' : 'hidden md:inline-flex'
+          } items-center gap-1.5 rounded-lg border px-2 py-1 font-mono text-[10px] font-semibold tracking-wider whitespace-nowrap ${postureChip.bg}`}
         >
           <span className="relative flex h-2 w-2 shrink-0">
             {threatLevel !== 'NOMINAL' && (
@@ -240,11 +288,13 @@ export function TopTelemetryBar() {
         )}
       </div>
 
-      {/* Center Cluster: Crisp Single-Line Aligned KPI Cards & SVG Sparklines (1280px+) */}
+      {/* Center Cluster: Crisp Single-Line Aligned KPI Cards & SVG Sparklines */}
       {!cinematicMode && (
         <div
           data-testid="top-kpi-strip"
-          className="optical-glass pointer-events-auto hidden xl:flex h-11 items-center gap-3 rounded-xl px-3.5 min-w-0 shrink overflow-hidden"
+          className={`optical-glass pointer-events-auto ${
+            certInSlaStartedAtMs !== null ? 'hidden 2xl:flex' : 'hidden min-[1360px]:flex'
+          } h-11 items-center gap-3 rounded-xl px-3.5 min-w-0 shrink overflow-hidden`}
         >
           <div className="flex items-center gap-2 whitespace-nowrap shrink-0">
             <div className="flex flex-col justify-center leading-none">
@@ -263,13 +313,13 @@ export function TopTelemetryBar() {
 
           <span
             className={`${
-              certInSlaStartedAtMs !== null ? 'hidden 2xl:block' : 'block'
+              certInSlaStartedAtMs !== null ? 'hidden min-[1700px]:block' : 'hidden min-[1480px]:block'
             } h-5 w-px bg-white/[0.08] shrink-0`}
           />
 
           <div
             className={`${
-              certInSlaStartedAtMs !== null ? 'hidden 2xl:flex' : 'flex'
+              certInSlaStartedAtMs !== null ? 'hidden min-[1700px]:flex' : 'hidden min-[1480px]:flex'
             } items-center gap-2 whitespace-nowrap shrink-0`}
           >
             <div className="flex flex-col justify-center leading-none">
@@ -305,13 +355,13 @@ export function TopTelemetryBar() {
 
           <span
             className={`${
-              certInSlaStartedAtMs !== null ? 'hidden min-[1680px]:block' : 'block'
+              certInSlaStartedAtMs !== null ? 'hidden min-[1860px]:block' : 'hidden min-[1660px]:block'
             } h-5 w-px bg-white/[0.08] shrink-0`}
           />
 
           <div
             className={`${
-              certInSlaStartedAtMs !== null ? 'hidden min-[1680px]:flex' : 'flex'
+              certInSlaStartedAtMs !== null ? 'hidden min-[1860px]:flex' : 'hidden min-[1660px]:flex'
             } items-center gap-2 whitespace-nowrap shrink-0`}
           >
             <div className="flex flex-col justify-center leading-none">
@@ -327,17 +377,9 @@ export function TopTelemetryBar() {
             <MiniSparkline values={metrics.sparklines.blockedPerMin} stroke="#10B981" />
           </div>
 
-          <span
-            className={`${
-              certInSlaStartedAtMs !== null ? 'hidden min-[1840px]:block' : 'hidden 2xl:block'
-            } h-5 w-px bg-white/[0.08] shrink-0`}
-          />
+          <span className="hidden min-[1880px]:block h-5 w-px bg-white/[0.08] shrink-0" />
 
-          <div
-            className={`${
-              certInSlaStartedAtMs !== null ? 'hidden min-[1840px]:flex' : 'hidden 2xl:flex'
-            } items-center gap-2 whitespace-nowrap shrink-0`}
-          >
+          <div className="hidden min-[1880px]:flex items-center gap-2 whitespace-nowrap shrink-0">
             <div className="flex flex-col justify-center leading-none">
               <span className="font-mono text-[8.5px] font-medium tracking-wider text-slate-400 uppercase">
                 MTTD
@@ -377,6 +419,22 @@ export function TopTelemetryBar() {
           <kbd className="hidden sm:inline rounded border border-white/10 bg-white/[0.05] px-1 py-px font-mono text-[9.5px] text-slate-300">
             ⌘K
           </kbd>
+        </button>
+
+        {/* Real-World Security Suite Trigger (Domain Audit / SIEM Log Analyzer / Live CTI) */}
+        <button
+          type="button"
+          data-testid="open-live-security-suite"
+          onClick={() => openLiveToolsDrawer('domain-audit')}
+          title="Open Real-World Domain Security Auditor, SIEM Log Analyzer & Live CISA/Feodo CTI"
+          className={`hidden sm:inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11px] font-medium whitespace-nowrap transition ${
+            liveToolsDrawerOpen
+              ? 'border-[#10B981]/55 bg-[#10B981]/20 text-[#00FF87]'
+              : 'border-[#10B981]/30 bg-[#10B981]/10 text-[#00FF87] hover:bg-[#10B981]/20'
+          }`}
+        >
+          <ShieldCheck className="h-3.5 w-3.5" />
+          <span className="hidden xl:inline">Live Audit</span>
         </button>
 
         {/* Packet Dissector Trigger */}
@@ -420,7 +478,9 @@ export function TopTelemetryBar() {
           }`}
         >
           <SlidersHorizontal className="h-3.5 w-3.5" />
-          <span className="hidden md:inline">Admin Policy</span>
+          <span className="hidden md:inline">
+            Admin<span className="hidden 2xl:inline"> Policy</span>
+          </span>
         </button>
 
         {/* Ambient Cyber Soundscape Audio Toggle */}

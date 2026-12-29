@@ -16,7 +16,7 @@ export interface VisitorGeoIntel {
   nearestHubName: string;
   distanceToHubKm: number;
   estimatedFiberRttMs: number;
-  source: 'live-ipwhois' | 'live-ipapi' | 'offline-fallback';
+  source: 'live-geojs' | 'live-ipwhois' | 'live-ipapi' | 'offline-fallback';
   fetchedAtMs: number;
 }
 
@@ -576,51 +576,107 @@ function buildVisitorIntelRecord(
   };
 }
 
+let ipWhoIsRateLimited = false;
+
 /**
- * Silently queries CORS-friendly IP geolocation (`ipwho.is` -> `ipapi.co` -> graceful fallback)
- * without triggering any intrusive browser GPS permission dialog.
+ * Silently queries CORS-friendly IP geolocation (`get.geojs.io` -> `ipwho.is` -> `ipapi.co` -> graceful fallback)
+ * without triggering any intrusive browser GPS permission dialog or repeated 429 errors.
  */
 export async function fetchVisitorGeoIntel(): Promise<VisitorGeoIntel> {
-  // Primary: ipwho.is (free, HTTPS, CORS-friendly, no API key required)
+  // Primary: GeoJS (free, HTTPS, CORS *, zero API key, high rate-limit headroom)
   try {
-    const data = await fetchJsonWithTimeout<{
-      success?: boolean;
+    const geoJs = await fetchJsonWithTimeout<{
       ip?: string;
       city?: string;
       region?: string;
       country?: string;
       country_code?: string;
-      latitude?: number;
-      longitude?: number;
-      connection?: { asn?: number | string; isp?: string; org?: string };
-    }>('https://ipwho.is/', 4200);
+      latitude?: string | number;
+      longitude?: string | number;
+      asn?: number | string;
+      organization_name?: string;
+      organization?: string;
+    }>('https://get.geojs.io/v1/ip/geo.json', 4000);
 
-    if (
-      data &&
-      data.success !== false &&
-      typeof data.latitude === 'number' &&
-      typeof data.longitude === 'number' &&
-      data.ip
-    ) {
-      const asnRaw = data.connection?.asn;
-      const asn = asnRaw ? (String(asnRaw).startsWith('AS') ? String(asnRaw) : `AS${asnRaw}`) : 'AS45609';
+    const lat = Number(geoJs?.latitude);
+    const lon = Number(geoJs?.longitude);
+    if (geoJs?.ip && Number.isFinite(lat) && Number.isFinite(lon)) {
+      const asnRaw = geoJs.asn;
+      const asn = asnRaw
+        ? String(asnRaw).startsWith('AS')
+          ? String(asnRaw)
+          : `AS${asnRaw}`
+        : 'AS45609';
       return buildVisitorIntelRecord(
         {
-          ip: data.ip,
-          city: data.city || 'Mumbai',
-          region: data.region || 'Maharashtra',
-          country: data.country || 'India',
-          countryCode: (data.country_code || 'IN').toUpperCase(),
-          lat: data.latitude,
-          lon: data.longitude,
-          isp: data.connection?.isp || data.connection?.org || 'Sovereign Broadband Transit',
+          ip: geoJs.ip,
+          city: geoJs.city || 'Mumbai',
+          region: geoJs.region || 'Maharashtra',
+          country: geoJs.country || 'India',
+          countryCode: (geoJs.country_code || 'IN').toUpperCase(),
+          lat,
+          lon,
+          isp:
+            geoJs.organization_name ||
+            geoJs.organization?.replace(/^AS\d+\s+/i, '') ||
+            'Sovereign Broadband Transit',
           asn,
         },
-        'live-ipwhois',
+        'live-geojs',
       );
     }
   } catch {
-    // Fall through to secondary provider
+    // Fall through to ipwho.is
+  }
+
+  // Secondary: ipwho.is (free, HTTPS, CORS-friendly, circuit-broken on 429)
+  if (!ipWhoIsRateLimited) {
+    try {
+      const data = await fetchJsonWithTimeout<{
+        success?: boolean;
+        ip?: string;
+        city?: string;
+        region?: string;
+        country?: string;
+        country_code?: string;
+        latitude?: number;
+        longitude?: number;
+        connection?: { asn?: number | string; isp?: string; org?: string };
+      }>('https://ipwho.is/', 4200);
+
+      if (
+        data &&
+        data.success !== false &&
+        typeof data.latitude === 'number' &&
+        typeof data.longitude === 'number' &&
+        data.ip
+      ) {
+        const asnRaw = data.connection?.asn;
+        const asn = asnRaw
+          ? String(asnRaw).startsWith('AS')
+            ? String(asnRaw)
+            : `AS${asnRaw}`
+          : 'AS45609';
+        return buildVisitorIntelRecord(
+          {
+            ip: data.ip,
+            city: data.city || 'Mumbai',
+            region: data.region || 'Maharashtra',
+            country: data.country || 'India',
+            countryCode: (data.country_code || 'IN').toUpperCase(),
+            lat: data.latitude,
+            lon: data.longitude,
+            isp: data.connection?.isp || data.connection?.org || 'Sovereign Broadband Transit',
+            asn,
+          },
+          'live-ipwhois',
+        );
+      }
+    } catch (err) {
+      if (err instanceof Error && err.message.includes('429')) {
+        ipWhoIsRateLimited = true;
+      }
+    }
   }
 
   // Secondary: ipapi.co/json/
@@ -779,45 +835,92 @@ export async function traceLiveOsintTarget(
   } | null = null;
 
   try {
-    const ipData = await fetchJsonWithTimeout<{
-      success?: boolean;
-      message?: string;
+    const geoJs = await fetchJsonWithTimeout<{
       city?: string;
       region?: string;
       country?: string;
       country_code?: string;
-      latitude?: number;
-      longitude?: number;
-      connection?: { asn?: number | string; isp?: string; org?: string };
-    }>(`https://ipwho.is/${encodeURIComponent(resolvedIp)}`, 4500);
+      latitude?: string | number;
+      longitude?: string | number;
+      asn?: number | string;
+      organization_name?: string;
+      organization?: string;
+    }>(`https://get.geojs.io/v1/ip/geo/${encodeURIComponent(resolvedIp)}.json`, 4200);
 
-    if (
-      ipData &&
-      ipData.success !== false &&
-      typeof ipData.latitude === 'number' &&
-      typeof ipData.longitude === 'number'
-    ) {
-      const rawAsn = ipData.connection?.asn;
+    const lat = Number(geoJs?.latitude);
+    const lon = Number(geoJs?.longitude);
+    if (geoJs && Number.isFinite(lat) && Number.isFinite(lon)) {
+      const rawAsn = geoJs.asn;
       const asn = rawAsn
         ? String(rawAsn).startsWith('AS')
           ? String(rawAsn)
           : `AS${rawAsn}`
         : 'AS-UNMAPPED';
+      const orgClean =
+        geoJs.organization_name ||
+        geoJs.organization?.replace(/^AS\d+\s+/i, '') ||
+        'Autonomous Transit ISP';
       geo = {
-        city: ipData.city || 'Unknown City',
-        region: ipData.region || ipData.country || 'Unknown Region',
-        country: ipData.country || 'Unknown',
-        countryCode: (ipData.country_code || 'XX').toUpperCase(),
-        lat: ipData.latitude,
-        lon: ipData.longitude,
-        isp: ipData.connection?.isp || 'Autonomous Transit ISP',
-        org: ipData.connection?.org || ipData.connection?.isp || 'Network Operator',
+        city: geoJs.city || 'Unknown City',
+        region: geoJs.region || geoJs.country || 'Unknown Region',
+        country: geoJs.country || 'Unknown',
+        countryCode: (geoJs.country_code || 'XX').toUpperCase(),
+        lat,
+        lon,
+        isp: orgClean,
+        org: orgClean,
         asn,
         source: 'live-osint',
       };
     }
   } catch {
-    // Try secondary ipapi.co fallback
+    // Fall through to ipwho.is
+  }
+
+  if (!geo && !ipWhoIsRateLimited) {
+    try {
+      const ipData = await fetchJsonWithTimeout<{
+        success?: boolean;
+        message?: string;
+        city?: string;
+        region?: string;
+        country?: string;
+        country_code?: string;
+        latitude?: number;
+        longitude?: number;
+        connection?: { asn?: number | string; isp?: string; org?: string };
+      }>(`https://ipwho.is/${encodeURIComponent(resolvedIp)}`, 4500);
+
+      if (
+        ipData &&
+        ipData.success !== false &&
+        typeof ipData.latitude === 'number' &&
+        typeof ipData.longitude === 'number'
+      ) {
+        const rawAsn = ipData.connection?.asn;
+        const asn = rawAsn
+          ? String(rawAsn).startsWith('AS')
+            ? String(rawAsn)
+            : `AS${rawAsn}`
+          : 'AS-UNMAPPED';
+        geo = {
+          city: ipData.city || 'Unknown City',
+          region: ipData.region || ipData.country || 'Unknown Region',
+          country: ipData.country || 'Unknown',
+          countryCode: (ipData.country_code || 'XX').toUpperCase(),
+          lat: ipData.latitude,
+          lon: ipData.longitude,
+          isp: ipData.connection?.isp || 'Autonomous Transit ISP',
+          org: ipData.connection?.org || ipData.connection?.isp || 'Network Operator',
+          asn,
+          source: 'live-osint',
+        };
+      }
+    } catch (err) {
+      if (err instanceof Error && err.message.includes('429')) {
+        ipWhoIsRateLimited = true;
+      }
+    }
   }
 
   if (!geo) {
